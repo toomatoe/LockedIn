@@ -51,10 +51,14 @@ jobs:
         run: |
           godot --headless --path native --export-release 'Windows Desktop' ../dist/Meridian.exe > export.log 2>&1 || (tail -80 export.log; exit 1)
           test -s dist/Meridian.exe
+          godot --headless --path native --script "$PWD/workshop/notices.gd"
+          test -s dist/Godot-notices.txt
       - uses: actions/upload-artifact@v4
         with:
           name: portable
-          path: dist/Meridian.exe
+          path: |
+            dist/Meridian.exe
+            dist/Godot-notices.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
@@ -76,3 +80,40 @@ jobs:
           if (!$proc.WaitForExit(90000)) { $proc.Kill(); throw 'Smoke test timed out' }
           Get-Content smoke.log
           if ($proc.ExitCode -ne 0 -or !(Select-String -Path smoke.log -Pattern 'CAMPAIGN_OK') -or (Select-String -Path smoke.log -Pattern 'SCRIPT ERROR|ERROR:')) {throw 'Native validation failed'}
+  release:
+    needs: [build, windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Hollow Sun v4.0.0'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable
+          path: win
+      - uses: actions/download-artifact@v4
+        with:
+          name: studio
+          path: art
+      - name: Publish and verify downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -s win/Meridian.exe
+          test -s win/Godot-notices.txt
+          test -s art/dist/HollowSun.blend
+          test "$(find art -name '*.glb' | wc -l)" -eq 7
+          cp DESKTOP.md win/README.txt
+          cp native/assets/*txt win/
+          mkdir -p art/workshop
+          cp workshop/model.py art/workshop/
+          (cd win && zip -q ../HollowSun-Windows-x64.zip *)
+          (cd art && zip -qr ../HollowSun-Blender.zip .)
+          sha256sum HollowSun-*.zip > SHA256SUMS.txt
+          gh release create v4.0.0 HollowSun-*.zip SHA256SUMS.txt --target "$GITHUB_SHA" --title "Hollow Sun 4.0 · Windows" --notes-file DESKTOP.md
+          gh release download v4.0.0 -D verify
+          (cd verify && sha256sum -c ../SHA256SUMS.txt)
