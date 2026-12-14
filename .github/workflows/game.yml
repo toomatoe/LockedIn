@@ -1,0 +1,57 @@
+name: Meridian
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  game:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: python -m pip install playwright==1.56.0
+      - run: python -m playwright install chromium
+      - run: python tests/browser.py
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: game
+          path: dist/Meridian.html
+          if-no-files-found: error
+  release:
+    needs: game
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release Meridian v')
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: game
+          path: dist
+      - name: Publish and verify tested game
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$(jq -r .version package.json)"
+          test "$(git log -1 --format=%s)" = "Release Meridian $tag"
+          gh release create "$tag" dist/Meridian.html --target "$GITHUB_SHA" --title "Meridian $tag" --notes-file PLAY.md
+          gh release download "$tag" -p Meridian.html -D verify
+          cmp dist/Meridian.html verify/Meridian.html
+          sha256sum verify/Meridian.html

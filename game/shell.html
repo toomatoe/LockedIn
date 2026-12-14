@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Meridian · A vertical odyssey</title>
+    <style>
+      /*STYLE*/
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="veil"></div>
+    <section id="menu">
+      <div id="brand">
+        <svg viewBox="0 0 54 44">
+          <path
+            d="M2 40L24 3M13 40L30 12L48 40M23 40L31 27L39 40"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="4"
+          />
+        </svg>
+        ORBITAL ARCHIVE &nbsp; / &nbsp; 09
+      </div>
+      <div id="copy">
+        <div class="eyebrow" id="subtitle">A vertical odyssey</div>
+        <h1 id="title">MERIDIAN</h1>
+        <p id="intro">
+          The city has forgotten the sunrise. Carry its last signal to the
+          mirror above the clouds.
+        </p>
+        <div id="actions"></div>
+      </div>
+      <footer>
+        <span>MERIDIAN &nbsp; / &nbsp; 01</span
+        ><button id="sound">Sound · On</button
+        ><button id="full">Fullscreen</button>
+      </footer>
+    </section>
+    <section id="hud" hidden>
+      <div class="top">
+        <div>
+          <small id="sector"></small>
+          <h2 id="objective"></h2>
+          <div id="progress"><b></b></div>
+        </div>
+        <div class="right">
+          <span id="count"></span><span id="height"></span
+          ><button id="pause" aria-label="Pause">Ⅱ</button>
+        </div>
+      </div>
+      <div id="mark"><b>◇</b><span></span></div>
+      <div id="toast" role="status"></div>
+      <div class="bottom">
+        <div id="charge">◆ &nbsp; Dash ready</div>
+        <div id="hint"></div>
+        <div id="timer"></div>
+      </div>
+    </section>
+    <div id="fatal" hidden>
+      WebGL 2 is unavailable. Open this file in a current desktop browser with
+      hardware acceleration enabled.
+    </div>
+    <!--LICENSES-->
+    <script>
+      /*GAME*/
+    </script>
+  </body>
+</html>
