@@ -1,0 +1,77 @@
+name: Hollow Sun desktop
+on:
+  push:
+    branches: [main]
+    paths: ['native/**', 'workshop/**', '.github/workflows/native.yml', 'DESKTOP.md']
+  pull_request:
+    paths: ['native/**', 'workshop/**', '.github/workflows/native.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      GODOT: 4.5.1
+      GODOT_SILENCE_ROOT_WARNING: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install modeling and display tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends blender python3-numpy xvfb xauth libgl1-mesa-dri
+      - name: Fetch Godot and Windows template
+        run: |
+          set -eu
+          base="https://github.com/godotengine/godot/releases/download/$GODOT-stable"
+          prefix="Godot_v$GODOT-stable"
+          curl -fsSL --retry 3 "$base/${prefix}_linux.x86_64.zip" -o editor.zip
+          unzip -q editor.zip
+          sudo install -m755 "${prefix}_linux.x86_64" /usr/local/bin/godot
+          dest="$HOME/.local/share/godot/export_templates/$GODOT.stable"
+          mkdir -p "$dest"
+          curl -fsSL --retry 3 "$base/${prefix}_export_templates.tpz" -o templates.zip
+          unzip -qj templates.zip templates/windows_release_x86_64.exe -d "$dest"
+          godot --version
+      - name: Build Blender collection
+        run: |
+          mkdir -p dist
+          blender -b --factory-startup --python-exit-code 1 --python workshop/model.py
+      - name: Import, test and capture
+        run: |
+          set -eo pipefail
+          godot --headless --path native --import > import.log 2>&1 || (tail -80 import.log; exit 1)
+          if grep -E 'SCRIPT ERROR|ERROR:' import.log; then exit 1; fi
+          timeout 120 xvfb-run -a godot --path native --audio-driver Dummy -- --capture | tee capture.log
+          grep -q 'CAPTURE_OK' capture.log
+      - name: Export portable executable
+        run: |
+          godot --headless --path native --export-release 'Windows Desktop' ../dist/Meridian.exe > export.log 2>&1 || (tail -80 export.log; exit 1)
+          test -s dist/Meridian.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable
+          path: dist/Meridian.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio
+          path: |
+            dist/*.blend
+            native/assets/*.glb
+  windows:
+    needs: build
+    runs-on: windows-2025
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable
+      - name: Run exported campaign on Windows
+        shell: pwsh
+        run: |
+          $proc = Start-Process -FilePath '.\Meridian.exe' -ArgumentList '--headless --log-file smoke.log -- --verify' -PassThru
+          if (!$proc.WaitForExit(90000)) { $proc.Kill(); throw 'Smoke test timed out' }
+          Get-Content smoke.log
+          if ($proc.ExitCode -ne 0 -or !(Select-String -Path smoke.log -Pattern 'CAMPAIGN_OK') -or (Select-String -Path smoke.log -Pattern 'SCRIPT ERROR|ERROR:')) {throw 'Native validation failed'}
