@@ -36,6 +36,7 @@ with sync_playwright() as pw:
     expect(page.locator('#title')).to_have_text('Flight chart')
     click('Back')
     page.keyboard.press('e')
+    expect(page.locator("#reticle.shield")).to_be_visible()
     page.keyboard.press('p')
     expect(page.locator('#title')).to_have_text('Paused')
     click('Save and exit')

@@ -2,9 +2,11 @@
 
 A third-person flight adventure in a cylindrical city built around a star engine. Fly through the industrial intake, past the residential stacks and into the Warden’s crown chamber.
 
-[Download the game](https://github.com/toomatoe/LockedIn/releases/download/v3.0.0/Meridian.html) · [Releases](https://github.com/toomatoe/LockedIn/releases)
+[Download the game](https://github.com/toomatoe/LockedIn/releases/download/v3.0.1/Meridian.html) · [Releases](https://github.com/toomatoe/LockedIn/releases)
 
 ![Hollow Sun](preview.jpg)
+
+[Visual review and screenshots](VISUALS.md)
 
 ## Inside the vault
 

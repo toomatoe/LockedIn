@@ -176,7 +176,7 @@ function home() {
 function begin(data) {
   sim = new Campaign(data, event);
   sim.assist = assist;
-  yaw = data.checkpoint ? angle(sim.p) : -0.88;
+  yaw = data.checkpoint ? -angle(sim.p) : -0.88;
   pitch = data.checkpoint ? 0 : 0.17;
   if (data.chips.length < data.done.length) {
     upgrade();
@@ -187,7 +187,7 @@ function begin(data) {
   message(
     unavailable
       ? "Local storage unavailable. Keep this window open."
-      : "R to cruise to a beacon. Tab to select a mission. Right-drag to look.",
+      : "Tab opens the chart. Drag with the right mouse button to look around.",
     6,
   );
 }
@@ -257,7 +257,7 @@ function paused() {
         "Return to last dock",
         () => {
           sim.reset();
-          yaw = angle(sim.p);
+          yaw = -angle(sim.p);
           pitch = 0;
           play();
         },
@@ -465,6 +465,13 @@ function event(name, arg) {
     sound("gate");
     nav = arg === 0;
     track = arg === 3 || arg === 2;
+    if (arg === 3) {
+      yaw = -angle(sim.p);
+      pitch =
+        Math.atan2(670 - sim.p.y, radius(sim.p) - 82) +
+        (sim.phase === 0 ? 0.062 : 0);
+      if (sim.phase === 0) camera.fov = 74;
+    }
   }
   if (name === "link" && arg === 0) {
     const diff = sim.ship.clone().sub(sim.p);
@@ -523,7 +530,7 @@ function event(name, arg) {
         [
           "Redeploy",
           () => {
-            yaw = angle(sim.p);
+            yaw = -angle(sim.p);
             pitch = 0;
             play();
             nav = true;
@@ -648,10 +655,14 @@ function update(dt) {
         : track || sim.mode === "escort"
           ? sim.objective.clone().sub(sim.p)
           : guide;
+    // Frame the whole crown rather than chasing each individual lock.
+    const crown = track && sim.mode === "boss" && sim.phase === 0;
+    if (crown) a.copy(sim.eye).sub(sim.p);
     if (a.length() > 5) {
       yaw += wrap(Math.atan2(a.x, -a.z) - yaw) * (1 - Math.exp(-dt * 5));
       pitch +=
-        (clamp(Math.asin(a.y / a.length()), -0.94, 0.94) - pitch) *
+        (clamp(Math.asin(a.y / a.length()) + (crown ? 0.062 : 0), -0.94, 0.94) -
+          pitch) *
         (1 - Math.exp(-dt * 5));
     }
   }
@@ -810,7 +821,10 @@ function hud(dt) {
         ? s.units.length / 6
         : s.locks.reduce((n, l) => n + l.hp, 0) / (s.phase === 0 ? 396 : 600);
     $("life").style.width = clamp(life * 100, 0, 100) + "%";
-    desc = "C  ·  Track    /    E  ·  Barrier";
+    desc =
+      s.phase === 0
+        ? "Match the locks’ altitude, then hold J."
+        : "C  ·  Track    /    E  ·  Barrier";
     if (!s.target) prompt = "Close to " + s.range + " m   /   R to cruise";
     if (s.wave < 1.7 || s.rings.some((r) => !r.used && r.r < radius(s.p)))
       alert =
@@ -824,7 +838,12 @@ function hud(dt) {
   if (boss && s.phase === 2) {
     if (s.open > 0) prompt = "Eye exposed   /   J · " + s.open.toFixed(1) + "s";
     else if (s.focus < 2.7) {
-      alert = s.focus < 1.7 ? "E   /   Barrier now" : "Prepare barrier";
+      alert =
+        s.focus < 1.7
+          ? s.guard > 0 && s.guard > s.focus
+            ? "Barrier recharging"
+            : "E   /   Barrier now"
+          : "Prepare barrier";
       prompt = "Gaze impact in " + s.focus.toFixed(1) + "s";
     } else prompt = "Reflect the gaze with E  /  " + Math.ceil(s.focus) + "s";
   }
@@ -834,7 +853,12 @@ function hud(dt) {
     prompt = "Repair requires 25 boost";
   if (boss && s.focus < 1.7 && s.phase === 2 && s.ward > s.focus)
     alert = "Barrier ready   /   Reflecting";
-  $("alert").style.color = alert.includes("now") ? "var(--blue)" : "";
+  const ready = alert.includes("ready");
+  if (boss && s.phase === 2 && s.focus < 2.7) {
+    alert += "  ·  " + s.focus.toFixed(1) + "s";
+    prompt = "";
+  }
+  $("alert").style.color = ready || alert.includes("now") ? "var(--blue)" : "";
   if (
     radius(s.p) < 189.1 ||
     radius(s.p) > 398.9 ||
@@ -844,6 +868,7 @@ function hud(dt) {
     if (!prompt) prompt = "Flight boundary  /  Turn toward the channel";
   }
   $("reticle").hidden = !firstPerson;
+  $("reticle").classList.toggle("shield", s.ward > 0);
   if (!boss || (!s.target && s.phase === 1))
     pin(
       obj,
@@ -860,6 +885,7 @@ function hud(dt) {
       if (j !== i) pin(districts[j].at, districts[j].name, "friend");
   }
   for (const u of [...s.units, ...s.locks]) {
+    if (u.id === 1100 && s.open <= 0) continue;
     const selected = s.target === u;
     pin(
       u.p,
@@ -895,10 +921,41 @@ function hud(dt) {
         : "Barrier") +
     "    " +
     (track ? "Tracking" : nav ? "Cruise" : "Manual");
-  $("tip").textContent =
-    s.mode === "roam"
-      ? "WASD Move   /   Space Up   /   X Down   /   Shift Boost   /   R Cruise   /   Tab Chart   /   V View   /   P Pause"
-      : "J or Click Pulse   /   E Barrier   /   Q Scan   /   C Track   /   R Cruise   /   P Pause";
+  const context = s.mode === "roam" ? "flight" : "action";
+  if ($("tip").dataset.context !== context) {
+    $("tip").dataset.context = context;
+    const tips =
+      context === "flight"
+        ? [
+            ["WASD", "Fly"],
+            ["Space", "Up"],
+            ["X", "Down"],
+            ["Shift", "Boost"],
+            ["R", "Cruise"],
+            ["Tab", "Chart"],
+            ["V", "View"],
+            ["P", "Pause"],
+          ]
+        : [
+            ["J", "Pulse"],
+            ["E", "Barrier"],
+            ["Q", "Scan"],
+            ["C", "Track"],
+            ["R", "Cruise"],
+            ["P", "Pause"],
+          ];
+    $("tip").replaceChildren(
+      ...tips.map(([key, label]) => {
+        const item = document.createElement("span"),
+          cap = document.createElement("kbd");
+        cap.textContent = key;
+        item.append(cap, label);
+        return item;
+      }),
+    );
+  }
+  // The urgent cue owns the center lane until the danger passes.
+  $("notice").hidden = !!alert || (boss && s.phase === 0 && !!s.locks.length);
   notice -= dt;
   if (notice <= 0) $("notice").textContent = "";
   shake = Math.max(0, shake - dt * 3);
@@ -957,7 +1014,10 @@ function frame(now) {
         .addScaledVector(dir, 44)
         .add(new V(0, firstPerson ? 0.6 : 3.7, 0)),
     );
-    camera.fov += ((s.boost ? 79 : 65) - camera.fov) * (1 - Math.exp(-dt * 7));
+    camera.fov +=
+      ((s.boost ? 79 : s.mode === "boss" && s.phase === 0 ? 74 : 65) -
+        camera.fov) *
+      (1 - Math.exp(-dt * 7));
   }
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();

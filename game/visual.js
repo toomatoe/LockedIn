@@ -131,9 +131,13 @@ export function world(scene) {
         hit = sim.focus > 8.6;
       gaze.material = material(hit && sim.open > 0 ? cyan : red, true);
       const w = hit ? 1.75 : 0.12;
-      gaze.position.lerpVectors(target, sim.p, 0.5);
+      // Terminate at the outside of the visor shield, away from the near plane.
+      const endpoint = visor
+        ? sim.p.clone().lerp(target, Math.min(1, 11 / target.distanceTo(sim.p)))
+        : sim.p;
+      gaze.position.lerpVectors(target, endpoint, 0.5);
       gaze.lookAt(target);
-      gaze.scale.set(w, w, target.distanceTo(sim.p));
+      gaze.scale.set(w, w, target.distanceTo(endpoint));
     }
     suit(sim, t, yaw, strafe, visor);
     boss(sim, t);
