@@ -1,5 +1,6 @@
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === "install") openDesk();
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: "clip",

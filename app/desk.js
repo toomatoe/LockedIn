@@ -80,6 +80,7 @@ function form(label, fields, fn) {
   return el;
 }
 function modal(title, ...parts) {
+  $("toast").hidden = true;
   $("headline").textContent = title;
   $("content").replaceChildren(...parts);
   if (!dialog.open) dialog.showModal();
@@ -413,11 +414,52 @@ function finish() {
   );
 }
 $("finish").onclick = finish;
-function planner() {
+function monthView(p, selected, month) {
+  const base = new Date(month + "-01T12:00");
+  const wrap = node("section");
+  const grid = node("div", "", "month");
+  const year = base.getFullYear(),
+    m = base.getMonth();
+  const go = (delta) =>
+    planner("", day(new Date(year, m + delta, 1)).slice(0, 7));
+  const prev = button("‹", () => go(-1)),
+    next = button("›", () => go(1));
+  prev.setAttribute("aria-label", "Previous month");
+  next.setAttribute("aria-label", "Next month");
+  wrap.append(
+    row(
+      prev,
+      node(
+        "strong",
+        base.toLocaleDateString(undefined, { month: "long", year: "numeric" }),
+      ),
+      next,
+    ),
+    grid,
+  );
+  for (const name of ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"])
+    grid.append(node("small", name));
+  const pending = new Set(p.tasks.filter((t) => !t.done).map((t) => t.due));
+  for (let i = 0; i < (base.getDay() + 6) % 7; i++) grid.append(node("span"));
+  for (let i = 1; i <= new Date(year, m + 1, 0).getDate(); i++) {
+    const d = day(new Date(year, m, i));
+    const cell = button(String(i), () =>
+      planner(d === selected ? "" : d, month),
+    );
+    cell.dataset.date = d;
+    cell.setAttribute("aria-label", d + (pending.has(d) ? ", tasks due" : ""));
+    cell.setAttribute("aria-pressed", String(selected === d));
+    if (pending.has(d)) cell.classList.add("due");
+    if (d === day()) cell.classList.add("now");
+    grid.append(cell);
+  }
+  return wrap;
+}
+function planner(selected = "", month = day().slice(0, 7)) {
   const p = project();
   const title = field("Task or deadline");
   title.required = true;
-  const date = field("Due date", day(), "date");
+  const date = field("Due date", selected || day(), "date");
   date.required = true;
   const file = field("Import calendar", "", "file");
   file.accept = ".ics,text/calendar";
@@ -437,23 +479,31 @@ function planner() {
   };
   modal(
     "Planner · " + p.name,
+    monthView(p, selected, month),
     form("Add task", [title, date], (title, due) => {
       if (!title) return;
       p.tasks.push({ title, due, done: false });
       commit();
-      planner();
+      planner(selected ? due : "", due.slice(0, 7));
     }),
   );
-  const sorted = [...p.tasks].sort(
-    (a, b) => a.done - b.done || a.due.localeCompare(b.due),
-  );
+  if (selected)
+    $("content").append(
+      row(
+        node("strong", selected),
+        button("All dates", () => planner()),
+      ),
+    );
+  const sorted = p.tasks
+    .filter((t) => !selected || t.due === selected)
+    .sort((a, b) => a.done - b.done || a.due.localeCompare(b.due));
   for (const task of sorted) {
     const check = field(task.title, "", "checkbox");
     check.checked = task.done;
     check.onchange = () => {
       task.done = check.checked;
       commit();
-      planner();
+      planner(selected, month);
     };
     const desc = node("span", task.title);
     if (task.done) desc.style.textDecoration = "line-through";
@@ -475,7 +525,7 @@ function planner() {
     const del = button("×", () => {
       p.tasks = p.tasks.filter((t) => t !== task);
       commit();
-      planner();
+      planner(selected, month);
     });
     del.title = "Delete task";
     $("content").append(row(check, desc, focus, del));
@@ -488,7 +538,7 @@ function planner() {
     file,
   );
 }
-$("planner").onclick = planner;
+$("planner").onclick = () => planner();
 function journal(date = day()) {
   const p = project();
   const picker = field("Entry date", date, "date");

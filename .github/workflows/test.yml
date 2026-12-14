@@ -24,3 +24,25 @@ jobs:
       - run: python tests/smoke.py
       - run: python tests/views.py
       - run: python tests/extension.py
+  release:
+    needs: chromium
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release LockedIn v')
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 scripts/package.py
+      - name: Publish tested extension and verify download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$(jq -r .version app/manifest.json)"
+          test "$(git log -1 --format=%s)" = "Release LockedIn $tag"
+          gh release create "$tag" LockedIn.zip --target "$GITHUB_SHA" --title "LockedIn $tag" --notes-file INSTALL.md
+          gh release download "$tag" -p LockedIn.zip -D verify
+          cmp LockedIn.zip verify/LockedIn.zip
+          sha256sum verify/LockedIn.zip

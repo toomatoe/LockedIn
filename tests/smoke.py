@@ -51,6 +51,12 @@ with sync_playwright() as pw:
     page.get_by_text("Save source").click()
     assert "example.org" in page.inner_text("#links")
     page.click("#planner")
+    page.get_by_role("button",name="Next month").click()
+    cell=page.locator(".month button").first
+    selected=cell.get_attribute("data-date")
+    cell.click()
+    assert page.input_value("dialog input[type=date]")==selected
+    page.get_by_text("All dates").click()
     fixture=b"BEGIN:VEVENT\nSUMMARY:Read chapter 4\nDTSTART:20261216T030000Z\nEND:VEVENT"
     for _ in range(2):
         page.set_input_files("dialog input[type=file]",{"name":"demo.ics","mimeType":"text/calendar","buffer":fixture})
