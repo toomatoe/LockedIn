@@ -1,16 +1,16 @@
 {
   "name": "meridian-ascent",
   "private": true,
-  "version": "2.0.0",
+  "version": "3.0.0",
   "type": "module",
   "scripts": {
     "build": "node build.js",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {
-    "three": "0.170.0",
     "@fontsource/barlow-condensed": "5.2.5",
-    "@fontsource/space-grotesk": "5.2.5"
+    "@fontsource/space-grotesk": "5.2.5",
+    "three": "0.170.0"
   },
   "devDependencies": {
     "esbuild": "0.25.0"

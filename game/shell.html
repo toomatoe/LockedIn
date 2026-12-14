@@ -3,64 +3,69 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Meridian · A vertical odyssey</title>
+    <title>Meridian / Hollow Sun</title>
     <style>
       /*STYLE*/
     </style>
   </head>
   <body>
     <canvas id="view"></canvas>
-    <div id="veil"></div>
-    <section id="menu">
-      <div id="brand">
+    <div class="vignette"></div>
+    <div id="damage"></div>
+    <main id="menu">
+      <header>
         <svg viewBox="0 0 54 44">
           <path
             d="M2 40L24 3M13 40L30 12L48 40M23 40L31 27L39 40"
             fill="none"
             stroke="currentColor"
             stroke-width="4"
-          />
-        </svg>
-        ORBITAL ARCHIVE &nbsp; / &nbsp; 09
-      </div>
-      <div id="copy">
-        <div class="eyebrow" id="subtitle">A vertical odyssey</div>
-        <h1 id="title">MERIDIAN</h1>
-        <p id="intro">
-          The city has forgotten the sunrise. Carry its last signal to the
-          mirror above the clouds.
-        </p>
+          /></svg
+        >MERIDIAN <i></i> FLIGHT ARCHIVE
+      </header>
+      <article>
+        <small id="over"></small>
+        <h1 id="title"></h1>
+        <p id="story"></p>
+        <div id="body"></div>
         <div id="actions"></div>
-      </div>
+      </article>
       <footer>
-        <span>MERIDIAN &nbsp; / &nbsp; 01</span
-        ><button id="sound">Sound · On</button
-        ><button id="full">Fullscreen</button>
+        <button id="sound"></button><button id="full">Fullscreen</button
+        ><span>03 / HOLLOW SUN</span>
       </footer>
-    </section>
+    </main>
     <section id="hud" hidden>
-      <div class="top">
-        <div>
-          <small id="sector"></small>
-          <h2 id="objective"></h2>
-          <div id="progress"><b></b></div>
-        </div>
-        <div class="right">
-          <span id="count"></span><span id="height"></span
-          ><button id="pause" aria-label="Pause">Ⅱ</button>
-        </div>
+      <div class="mission">
+        <small id="zone"></small>
+        <h2 id="task"></h2>
+        <p id="desc"></p>
       </div>
-      <div id="mark"><b>◇</b><span></span></div>
-      <div id="toast" role="status"></div>
-      <div class="bottom">
-        <div id="charge">◆ &nbsp; Dash ready</div>
-        <div id="hint"></div>
-        <div id="timer"></div>
+      <div class="radar">
+        <canvas id="map" width="240" height="240"></canvas
+        ><span id="alt"></span>
       </div>
+      <div id="enemy" hidden>
+        THE WARDEN <span id="stage"></span>
+        <div class="meter"><i id="life"></i></div>
+      </div>
+      <div id="reticle" hidden></div>
+      <div id="markers"></div>
+      <div id="alert"></div>
+      <div id="notice"></div>
+      <div class="stats">
+        <label>HULL <b id="hval"></b></label>
+        <div class="meter"><i id="hp"></i></div>
+        <label>BOOST</label>
+        <div class="meter fuel"><i id="fuel"></i></div>
+      </div>
+      <div id="tools"></div>
+      <div id="tip"></div>
+      <div id="prompt"></div>
     </section>
     <div id="fatal" hidden>
-      WebGL 2 is unavailable. Open this file in a current desktop browser with
-      hardware acceleration enabled.
+      WebGL 2 is unavailable. Open Meridian in a desktop browser with hardware
+      acceleration enabled.
     </div>
     <!--LICENSES-->
     <script>

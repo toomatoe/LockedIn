@@ -1,12 +1,26 @@
-import { Flight } from "./transfer.js";
 import * as T from "three";
-import { Run, zones, fresh, memories } from "./world.js";
-import { city } from "./city.js";
-import { pilot } from "./pilot.js";
-import { tunnel } from "./flight.js";
-import { audio, score, sound } from "./audio.js";
-const $ = (id) => document.getElementById(id);
-const canvas = $("view");
+import {
+  V,
+  Campaign,
+  clamp,
+  wrap,
+  mirrorBanks,
+  districts,
+  sites,
+  relics,
+  chips,
+  fresh,
+  radius,
+  angle,
+  polar,
+  TAU,
+} from "./sim.js";
+import { world } from "./visual.js";
+import { score, audio, sound } from "./audio.js";
+const $ = (id) => document.getElementById(id),
+  canvas = $("view");
+const scene = new T.Scene(),
+  camera = new T.PerspectiveCamera(63, 1, 0.25, 2500);
 let renderer;
 try {
   renderer = new T.WebGLRenderer({
@@ -18,51 +32,50 @@ try {
   $("fatal").hidden = false;
   throw e;
 }
-const camera = new T.PerspectiveCamera(64, 1, 0.06, 850),
-  aim = new T.Vector3(),
-  marker = new T.Vector3();
-let scene,
-  updateCity,
-  updatePilot,
-  run,
-  mode = "home",
+let firstPerson = false,
+  sim,
+  mode = "title",
   yaw = 0,
-  pitch = 0.22,
-  time = 0,
+  pitch = 0,
+  nav = false,
+  track = false,
+  drag = false,
+  t = 0,
   last = 0,
-  buffer = 0,
+  acc = 0,
   notice = 0,
-  transition = 0,
-  zoom = 0,
-  walk = 0,
-  drag = false;
-const down = new Set();
-let flight, flyScene, drawFlight;
-let jump = false,
-  dash = false,
-  gameJump = false,
-  gameDash = false;
-const KEY = "meridian.2";
-function read() {
-  try {
-    return JSON.parse(localStorage.getItem(KEY)) || {};
-  } catch {
-    return {};
-  }
+  shake = 0,
+  bank = 0,
+  firing = false,
+  unavailable = false;
+const key = "meridian.hollow.3";
+let profile = {};
+try {
+  profile = JSON.parse(localStorage.getItem(key)) || {};
+} catch {
+  unavailable = true;
 }
-const profile = read();
-let muted = !!profile.muted,
-  assist = !!profile.assist,
-  quality = profile.quality || "Auto",
-  storage = true;
-function save() {
-  if (run && !run.data.complete && ["play", "flight", "lift"].includes(mode))
-    profile.progress = run.data;
+let assist = !!profile.assist,
+  muted = !!profile.muted,
+  quality = profile.quality || "Auto";
+const visuals = world(scene);
+const keys = new Set(),
+  edges = new Set();
+const active = () => mode === "game";
+const seconds = (n) =>
+  Math.floor(n / 60) + ":" + String(Math.floor(n) % 60).padStart(2, "0");
+function store() {
   Object.assign(profile, { muted, assist, quality });
   try {
-    localStorage.setItem(KEY, JSON.stringify(profile));
+    localStorage.setItem(key, JSON.stringify(profile));
   } catch {
-    storage = false;
+    unavailable = true;
+  }
+}
+function save() {
+  if (sim && sim.mode !== "won") {
+    profile.slot = sim.d;
+    store();
   }
 }
 function resize() {
@@ -72,228 +85,180 @@ function resize() {
     quality === "Low"
       ? 0.65
       : quality === "High"
-        ? Math.min(devicePixelRatio, 2)
-        : Math.min(devicePixelRatio, 1.25, 1600 / innerWidth),
+        ? Math.min(2, devicePixelRatio)
+        : Math.min(1.15, devicePixelRatio, 1600 / innerWidth),
   );
   renderer.setSize(innerWidth, innerHeight, false);
 }
-addEventListener("resize", resize);
 resize();
-function notify(message, seconds = 2) {
-  $("toast").textContent = message;
-  notice = seconds;
-}
-function event(name, id) {
-  sound(name);
-  if (name === "echo") {
-    notify(memories[id], 5);
-    save();
-  }
-  if (name === "save") {
-    notify("Signal anchored  /  Checkpoint saved");
-    save();
-  }
-  if (name === "fall") {
-    notify("Signal restored", 1.1);
-    yaw = 0;
-    pitch = 0.22;
-    save();
-  }
-  if (name === "spring") notify("Updraft  /  Steer in the air", 1.2);
-  if (name === "gate") {
-    transition = 0;
-    mode = "lift";
-    clearInput();
-    notify(
-      run.data.zone === 2 ? "Meridian online" : "Lift connected  /  Ascending",
-      3,
-    );
-  }
-}
-function release(scene) {
-  const resources = new Set();
-  scene.traverse((o) => {
-    if (o.geometry) resources.add(o.geometry);
-    if (o.material) {
-      resources.add(o.material);
-      if (o.material.map?.image?.width === 256) resources.add(o.material.map);
-    }
-    if (o.isInstancedMesh) o.dispose();
-  });
-  resources.forEach((r) => r.dispose());
-}
-function closeFlight() {
-  if (flyScene) release(flyScene);
-  flight = flyScene = drawFlight = null;
-}
-function enterFlight() {
-  closeFlight();
-  const d = run.data;
-  flight = new Flight(d.zone);
-  flyScene = new T.Scene();
-  drawFlight = tunnel(flyScene, d.zone);
-  d.inLift = true;
-  mode = "flight";
-  clearInput();
-  $("sector").textContent = "Transfer  /  0" + (d.zone + 1);
-  $("objective").textContent = "Catch the signal rings";
-  $("mark").hidden = true;
-  $("hint").textContent = "WASD   Steer    /    Fly through gold rings";
-  notify("Magnetic ascent   /   W up · S down · A and D steer", 2.5);
-  save();
-}
-function flightFrame(dt) {
-  const d = run.data,
-    f = flight;
-  const pad = navigator.getGamepads?.()?.[0];
-  const key = (k) => Number(down.has(k));
-  const v = (n) => (Math.abs(pad?.axes[n] || 0) > 0.2 ? pad.axes[n] : 0);
-  const x =
-    key("KeyD") + key("ArrowRight") - key("KeyA") - key("ArrowLeft") + v(0);
-  const y =
-    key("KeyW") + key("ArrowUp") - key("KeyS") - key("ArrowDown") - v(1);
-  d.seconds += dt;
-  const result = f.step(
-    dt,
-    Math.max(-1, Math.min(1, x)),
-    Math.max(-1, Math.min(1, y)),
-  );
-  if (result === "end") {
-    d.rings = (d.rings || 0) + f.hits;
-    delete d.inLift;
-    arrive();
-    return;
-  }
-  notice -= dt;
-  if (notice <= 0) $("toast").textContent = "";
-  if (result === "hit") {
-    sound("echo");
-    notify("Signal caught   /   " + f.hits + " of 6", 0.85);
-  }
-  $("progress").firstElementChild.style.width = (f.time / 15.1) * 100 + "%";
-  $("charge").textContent = "◇   " + f.hits + " / 6 rings";
-  $("charge").style.opacity = 1;
-  $("timer").textContent = fmt(d.seconds);
-  $("height").textContent =
-    Math.round(
-      T.MathUtils.lerp(
-        zones[d.zone].height,
-        zones[d.zone + 1].height,
-        f.time / 15.1,
-      ),
-    ) + " m";
-  score(d.zone, 14);
-  drawFlight(f, camera, dt);
-}
-function load(data) {
-  closeFlight();
-  if (scene) release(scene);
-  run = new Run(data, event);
-  scene = new T.Scene();
-  updateCity = city(scene, run);
-  updatePilot = pilot(scene, run);
-  yaw = 0;
-  pitch = 0.22;
-  zoom = 0;
-  const z = zones[data.zone];
-  $("sector").textContent = "0" + (data.zone + 1) + "  /  " + z.name;
-  $("objective").textContent = z.task;
-}
-const fmt = (seconds) =>
-  Math.floor(seconds / 60) +
-  ":" +
-  String(Math.floor(seconds) % 60).padStart(2, "0");
-function clearInput() {
-  down.clear();
-  jump = false;
-  dash = false;
+addEventListener("resize", resize);
+function clear() {
+  keys.clear();
+  edges.clear();
   drag = false;
-  buffer = 0;
+  firing = false;
+  acc = 0;
+  nav = false;
+  track = false;
 }
-function menu(kind, sub, title, desc, buttons) {
-  mode = kind;
-  clearInput();
-
+function button(label, onClick, desc) {
+  const b = document.createElement("button");
+  b.textContent = label;
+  b.setAttribute("aria-label", label);
+  b.onclick = onClick;
+  if (desc) {
+    const span = document.createElement("span");
+    span.textContent = desc;
+    b.append(span);
+  }
+  return b;
+}
+function show(state, sub, title, story, actions = [], items = []) {
+  mode = state;
+  clear();
   $("menu").hidden = false;
   $("hud").hidden = true;
-  $("menu").classList.toggle("compact", kind !== "home");
-  $("subtitle").textContent = sub;
+  $("menu").className = mode === "title" ? "home" : "";
+  $("menu").scrollTop = 0;
+  $("over").textContent = sub;
   $("title").textContent = title;
-  $("intro").textContent = desc;
+  $("story").textContent = story;
   $("actions").replaceChildren(
-    ...buttons.map(([label, action]) => {
-      const b = document.createElement("button");
-      b.textContent = label;
-      b.setAttribute("aria-label", label);
-      b.onclick = action;
+    ...actions.map(([label, handler], i) => {
+      const b = button(label, handler);
+      if (!i) b.className = "primary";
       return b;
     }),
   );
+  $("body").replaceChildren(...items);
+}
+function message(text, duration = 3) {
+  notice = duration;
+  $("notice").textContent = text;
 }
 function home() {
+  sim = null;
+  firstPerson = false;
+  audio(false);
   const buttons = [];
-  if (profile.progress)
-    buttons.push([
-      "Continue · 0" + (profile.progress.zone + 1),
-      () => start(profile.progress),
-    ]);
-  buttons.push([
-    "Begin ascent",
-    () =>
-      profile.progress
-        ? menu(
-            "confirm",
-            "New expedition",
-            "START OVER?",
-            "This replaces your current checkpoint. Your best time stays saved.",
-            [
-              ["Keep progress", home],
-              ["Start over", () => start(fresh())],
-            ],
-          )
-        : start(fresh()),
-  ]);
-  buttons.push(["Controls & settings", () => settings(home)]);
-  if (profile.best)
-    buttons.push(["Archive · " + fmt(profile.best), () => archive(home)]);
-  menu(
-    "home",
-    "A vertical odyssey",
-    "MERIDIAN",
-    "The city has forgotten the sunrise. Carry its last signal to the mirror above the clouds.",
+  if (profile.slot)
+    buttons.push(["Continue flight", () => begin(profile.slot)]);
+  buttons.push(
+    [
+      "New campaign",
+      () =>
+        profile.slot
+          ? show(
+              "confirm",
+              "Flight data",
+              "Reset run?",
+              "Starting over replaces this campaign. Your best time stays saved.",
+              [
+                ["Keep flight", home],
+                ["Reset campaign", () => begin(fresh())],
+              ],
+            )
+          : begin(fresh()),
+    ],
+    ["Pilot guide", () => settings(home)],
+  );
+  show(
+    "title",
+    "MERIDIAN    /    III",
+    "HOLLOW SUN",
+    "A city sealed inside a star engine. Three districts calling for help. One giant standing between you and daylight.",
     buttons,
+  );
+  if (profile.best)
+    $("over").textContent =
+      "Meridian   /   Best flight " + seconds(profile.best);
+}
+function begin(data) {
+  sim = new Campaign(data, event);
+  sim.assist = assist;
+  yaw = data.checkpoint ? angle(sim.p) : -0.88;
+  pitch = data.checkpoint ? 0 : 0.17;
+  if (data.chips.length < data.done.length) {
+    upgrade();
+    return;
+  }
+  play();
+  save();
+  message(
+    unavailable
+      ? "Local storage unavailable. Keep this window open."
+      : "R to cruise to a beacon. Tab to select a mission. Right-drag to look.",
+    6,
+  );
+}
+function play() {
+  clear();
+  mode = "game";
+  last = performance.now();
+  $("menu").hidden = true;
+  $("hud").hidden = false;
+  audio(!muted);
+}
+function settings(back) {
+  show(
+    "settings",
+    "Pilot systems",
+    "Flight manual",
+    "WASD to fly. Space rises. Ctrl or X descends. Hold Shift to boost. Drag with the right mouse button or use the arrows to turn.\n\nTab opens the chart. R toggles cruise to your tracked objective. F links to a site or repairs the barge. C toggles tracking the closest threat.\n\nHold left mouse or J to pulse the nearest target in range. Q scans and stuns drones. E raises a barrier. Leave red waves by changing altitude. V switches to visor view. P or Esc pauses. M toggles audio. Assist reduces incoming damage.",
+    [
+      ["Back", back],
+      [
+        "Assist · " + (assist ? "On" : "Off"),
+        () => {
+          assist = !assist;
+          if (sim) sim.assist = assist;
+          store();
+          settings(back);
+        },
+      ],
+      [
+        "Resolution · " + quality,
+        () => {
+          quality = { Auto: "Low", Low: "High", High: "Auto" }[quality];
+          store();
+          resize();
+          settings(back);
+        },
+      ],
+    ],
   );
 }
 function pause() {
-  if (mode !== "play" && mode !== "flight") return;
-  save();
+  if (!active()) return;
   audio(false);
+  save();
   paused();
 }
 function paused() {
-  menu(
+  const d = sim.d;
+  show(
     "pause",
-    "Route suspended",
-    "PAUSED",
-    zones[run.data.zone].name +
-      "   /   " +
-      fmt(run.data.seconds) +
-      "   /   " +
-      run.data.echoes.length +
-      " of 9 echoes",
+    "Flight suspended",
+    "Paused",
+    seconds(d.time) +
+      " flight time   /   " +
+      d.kills +
+      " disabled   /   " +
+      d.downs +
+      " recoveries\n" +
+      (d.chips.map((i) => chips[i][0]).join("   ·   ") ||
+        "No modules installed") +
+      "\n\nSaving keeps districts, seals, mirror settings, recorders and boss phases. An unfinished escort restarts at the dock.",
     [
       ["Resume", play],
-      ["Controls & settings", () => settings(paused)],
-      ["Echo archive", () => archive(paused)],
+      ["Flight chart", () => chart(paused)],
+      ["Pilot guide", () => settings(paused)],
       [
-        flight ? "Retry flight" : "Return to checkpoint",
+        "Return to last dock",
         () => {
-          if (flight) enterFlight();
-          else {
-            run.spawn();
-            yaw = 0;
-            pitch = 0.22;
-          }
+          sim.reset();
+          yaw = angle(sim.p);
+          pitch = 0;
           play();
         },
       ],
@@ -301,137 +266,285 @@ function paused() {
         "Save and exit",
         () => {
           save();
-          load(fresh());
           home();
         },
       ],
     ],
   );
 }
-function settings(back) {
-  menu(
-    "settings",
-    "Field guide",
-    "CONTROLS",
-    "W A S D  /  Move      ·      Space  /  Jump      ·      Shift  /  Dash\nMouse drag or arrows  /  Look      ·      C  /  Recenter\nR  /  Retry checkpoint      ·      P or Esc  /  Pause\nGamepad: left and right sticks, A to jump, X to dash.\n\nCyan pylons save your climb. Amber chevrons launch you. Red floors collapse. Gather gold echoes for a second ending. Assist adds a second jump and stabilizes red floors.",
+function chart(back = play) {
+  audio(false);
+  const d = sim.d,
+    items = [];
+  const launch = (i) => {
+    sim.select(i);
+    play();
+    nav = true;
+  };
+  for (const i of sim.available) {
+    const b = button(
+      districts[i].name +
+        " · " +
+        Math.ceil(sim.p.distanceTo(districts[i].at)) +
+        " m",
+      () => launch(i),
+      districts[i].desc,
+    );
+    b.disabled = sim.mode !== "roam";
+    items.push(b);
+  }
+  const missing = relics.filter((r) => !d.logs.includes(r.i));
+  if (missing.length) {
+    const r = missing.sort(
+      (a, b) => sim.p.distanceTo(a.p) - sim.p.distanceTo(b.p),
+    )[0];
+    const b = button(
+      "Recorder · " + Math.ceil(sim.p.distanceTo(r.p)) + " m",
+      () => launch(4 + r.i),
+      "Recover a lost voice. Find all five to unlock a second ending.",
+    );
+    b.disabled = sim.mode !== "roam";
+    items.push(b);
+  }
+  const actions = [["Back", back]];
+  if (d.logs.length)
+    actions.push([
+      "Read recordings",
+      () =>
+        show(
+          "records",
+          "Archive",
+          "Lost voices",
+          d.logs
+            .map((i) => "0" + (i + 1) + "    " + relics[i].text)
+            .join("\n\n"),
+          [["Back", () => chart(back)]],
+        ),
+    ]);
+  show(
+    "chart",
+    d.done.length + " / 3 districts   ·   " + d.logs.length + " / 5 recorders",
+    "Flight chart",
+    sim.mode === "roam"
+      ? "Select a destination to engage cruise. Manual movement cancels it."
+      : "Finish this operation or return to dock from Pause before changing destinations.",
+    actions,
+    items,
+  );
+}
+function puzzle() {
+  const row = document.createElement("div");
+  row.className = "dials";
+  sim.d.dials.forEach((n, i) => {
+    const b = button("Mirror " + (i + 1), () => {
+      sim.dial(i);
+      if (mode === "puzzle") puzzle();
+    });
+    const symbol = document.createElement("b");
+    symbol.textContent = "↑→↓←"[n];
+    b.prepend(symbol);
+    row.append(b);
+  });
+  show(
+    "puzzle",
+    "Mirror choir   /   Bank 0" + (sim.d.bank + 1) + " of 03",
+    "Direct the light",
+    "Point every mirror up. Each press turns a mirror and its right neighbor clockwise. The last wraps to the first. Each solved bank is saved.",
     [
-      ["Back", back],
+      ["Disconnect", play],
       [
-        "Assist · " + (assist ? "On" : "Off"),
+        "Reset mirrors",
         () => {
-          assist = !assist;
-          if (assist) for (const b of run.blocks) b.collapse = 0;
+          sim.d.dials = [...mirrorBanks[sim.d.bank]];
           save();
-          settings(back);
-        },
-      ],
-      [
-        "Resolution · " + quality,
-        () => {
-          quality = { Low: "Auto", Auto: "High", High: "Low" }[quality];
-          resize();
-          save();
-          settings(back);
+          puzzle();
         },
       ],
     ],
+    [row],
   );
 }
-function archive(back) {
-  const ids = [
-    ...new Set([...(profile.echoes || []), ...run.data.echoes]),
-  ].sort();
-  menu(
-    "archive",
-    "Recorded voices",
-    "ECHOES",
-    ids.length
-      ? ids.map((i) => memories[i]).join("\n\n")
-      : "Approach the floating golden crystals to recover messages.",
-    [["Back", back]],
+function upgrade() {
+  show(
+    "upgrade",
+    "District online   /   " + sim.d.done.length + " of 3",
+    "Install module",
+    "Choose one permanent flight upgrade.",
+    [],
+    chips.flatMap(([name, text], i) =>
+      sim.d.chips.includes(i)
+        ? []
+        : [
+            button(
+              name,
+              () => {
+                sim.upgrade(i);
+                play();
+                message(
+                  "Module online. Open Tab to choose your next destination.",
+                  4,
+                );
+              },
+              text,
+            ),
+          ],
+    ),
   );
 }
-function start(data) {
-  load(data);
-  play();
-  if (data.inLift) {
-    enterFlight();
-    return;
+function finish() {
+  const d = sim.d;
+  const end = (kind) => {
+    d.ending = kind;
+    delete profile.slot;
+    profile.best = Math.min(profile.best || Infinity, d.time);
+    store();
+    show(
+      "end",
+      kind === "choir" ? "Ending II   /   Communion" : "Ending I   /   Release",
+      kind === "choir" ? "The city remembers" : "Open sky",
+      (kind === "choir"
+        ? "Five voices reawaken the Warden. It turns the mirrors outward, and a second city answers from beyond the storm."
+        : "The Warden falls silent. Daylight washes through the vault for the first time in centuries.") +
+        "\n\n" +
+        seconds(d.time) +
+        "   /   " +
+        d.kills +
+        " disabled   /   " +
+        d.logs.length +
+        " voices   /   " +
+        d.downs +
+        " recoveries",
+      [
+        ["Return to title", home],
+        ["Fly again", () => begin(fresh())],
+      ],
+    );
+  };
+  show(
+    "choice",
+    "Crown link   /   Restored",
+    "The last command",
+    d.logs.length === 5
+      ? "The flight recorders hold the Warden’s original memory. You can restore it or open the vault yourself."
+      : "You hold the sunlight controls. Five flight recorders would have unlocked a second command.",
+    [
+      ["Open the vault", () => end("release")],
+      ...(d.logs.length === 5
+        ? [["Restore the Warden", () => end("choir")]]
+        : []),
+    ],
+  );
+}
+function event(name, arg) {
+  if (
+    name === "fire" ||
+    name === "hurt" ||
+    name === "ward" ||
+    name === "scan" ||
+    name === "burst" ||
+    name === "wave"
+  )
+    sound(name);
+  if (name === "hurt") shake = 1;
+  if (name === "burst") visuals.burst(arg);
+  if (name === "reflect") {
+    sound("gate");
+    message("Reflected. Eye exposed for 5.8 seconds.", 2);
   }
-  save();
-  notify(
-    storage
-      ? zones[data.zone].story
-      : "Browser storage unavailable. Keep this window open.",
-    4.5,
-  );
-}
-function play() {
-  clearInput();
-  mode = flight ? "flight" : "play";
-  $("hud").hidden = false;
-  $("menu").hidden = true;
-  audio(!muted);
-  last = performance.now();
-}
-function arrive() {
-  const d = run.data;
-  if (d.zone < 2) {
-    d.zone++;
-    d.save = 0;
-    start(d);
-  } else {
-    d.complete = true;
-    delete profile.progress;
-    profile.echoes = [...new Set([...(profile.echoes || []), ...d.echoes])];
-    profile.best = Math.min(profile.best || Infinity, d.seconds);
+  if (name === "miss")
+    message("Raise the barrier when the countdown turns green.", 2.2);
+  if (name === "repair") message("Barge repaired", 1);
+  if (name === "puzzle") puzzle();
+  if (name === "tune") {
+    sound("jump");
     save();
+  }
+  if (name === "link") {
+    sound("gate");
+    nav = arg === 0;
+    track = arg === 3 || arg === 2;
+  }
+  if (name === "pack")
+    message("Interceptors inbound   /   Wave " + arg + " of 3", 2);
+  if (name === "seal") {
+    sound("echo");
+    nav = track = false;
+    save();
+    message("Seal captured. R to cruise to the next field.");
+  }
+  if (name === "log") {
+    sound("echo");
+    if (sim.mode === "roam") nav = false;
+    message(relics[arg].text, 6);
+    save();
+  }
+  if (name === "upgrade") {
+    sound("gate");
+    save();
+    upgrade();
+  }
+  if (name === "install") {
+    sound("echo");
+    save();
+  }
+  if (name === "phase") {
+    sound("gate");
+    save();
+    message(
+      [
+        "Destroy the three gold locks",
+        "Clear the summoned guard",
+        "Reflect the gaze with E to expose the eye",
+      ][arg],
+      3.5,
+    );
+  }
+  if (name === "won") {
+    sound("gate");
+    finish();
+  }
+  if (name === "down") {
     audio(false);
-    ending();
+    save();
+    show(
+      "down",
+      "Emergency recovery",
+      "Link lost",
+      sim.integrity <= 0
+        ? "The barge lost power. Repair it with F during the next attempt."
+        : "Your suit has been recovered. Completed operations, captured seals and Warden phases are intact.",
+      [
+        [
+          "Redeploy",
+          () => {
+            yaw = angle(sim.p);
+            pitch = 0;
+            play();
+            nav = true;
+          },
+        ],
+        [
+          "Enable assist",
+          () => {
+            assist = true;
+            sim.assist = true;
+            store();
+            play();
+          },
+        ],
+      ],
+    );
   }
 }
-function ending() {
-  const d = run.data,
-    all = d.echoes.length === 9;
-  menu(
-    "end",
-    all ? "Ending II  /  The choir" : "Ending I  /  Daybreak",
-    all ? "THE CITY SINGS" : "FIRST LIGHT",
-    (all
-      ? "All nine voices reach the mirror. For the first time, an answer comes back from beneath the water."
-      : "The mirror turns. One by one the windows go dark as the first real sunrise reaches the city. Nine voices could carry the signal even farther.") +
-      "\n\n" +
-      fmt(d.seconds) +
-      "   ·   " +
-      d.falls +
-      " falls   ·   " +
-      d.echoes.length +
-      " / 9 echoes   ·   " +
-      (d.rings || 0) +
-      " / 12 rings   ·   Best " +
-      fmt(profile.best),
-    [
-      ["Climb again", () => start(fresh())],
-      ["Read the archive", () => archive(ending)],
-      [
-        "Title screen",
-        () => {
-          load(fresh());
-          home();
-        },
-      ],
-    ],
-  );
-}
-function toggleSound() {
+$("sound").onclick = () => {
   muted = !muted;
   audio(!muted);
-  $("sound").textContent = "Sound · " + (muted ? "Off" : "On");
-  save();
+  store();
+  soundText();
+};
+function soundText() {
+  $("sound").textContent = "Audio · " + (muted ? "Off" : "On");
 }
-$("sound").textContent = "Sound · " + (muted ? "Off" : "On");
-$("sound").onclick = toggleSound;
-$("pause").onclick = pause;
 $("full").onclick = async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
@@ -440,230 +553,404 @@ $("full").onclick = async () => {
     $("full").textContent = "Use F11";
   }
 };
-document.addEventListener(
-  "fullscreenchange",
-  () =>
-    ($("full").textContent = document.fullscreenElement
-      ? "Windowed"
-      : "Fullscreen"),
-);
+document.onfullscreenchange = () =>
+  ($("full").textContent = document.fullscreenElement
+    ? "Windowed"
+    : "Fullscreen");
 addEventListener("keydown", (e) => {
   if (e.repeat) return;
   const k = e.code;
   if (k === "Escape" || k === "KeyP") {
-    if (mode === "play" || mode === "flight") pause();
+    if (active()) pause();
     else if (mode === "pause") play();
+    else if (["settings", "puzzle", "chart", "records"].includes(mode))
+      $("actions").firstChild.click();
     return;
   }
-  if (mode !== "play" && mode !== "flight") return;
-  if (["Space", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(k))
+  if (k === "Tab" && (active() || mode === "chart")) {
     e.preventDefault();
-  if (k === "KeyC") {
-    yaw = 0;
-    pitch = 0.22;
-  }
-  if (k === "KeyM") toggleSound();
-  if (k === "KeyR" && flight) {
-    enterFlight();
+    if (active()) chart();
+    else $("actions").firstChild.click();
     return;
   }
+  if (!active()) return;
+  e.preventDefault();
   if (k === "KeyR") {
-    run.spawn();
-    yaw = 0;
-    pitch = 0.22;
-    notify("Back at checkpoint", 1);
+    nav = !nav;
+    track = false;
   }
-  if (k === "Space") jump = true;
-  if (k === "ShiftLeft" || k === "ShiftRight") dash = true;
-  down.add(k);
+  if (k === "KeyC") {
+    track = !track;
+    nav = false;
+  }
+  if (k === "KeyV") firstPerson = !firstPerson;
+  if (k === "KeyM") $("sound").click();
+  keys.add(k);
+  edges.add(k);
 });
-addEventListener("keyup", (e) => down.delete(e.code));
+addEventListener("keyup", (e) => keys.delete(e.code));
+canvas.oncontextmenu = (e) => e.preventDefault();
 canvas.onpointerdown = (e) => {
-  drag = true;
+  if (!active()) return;
   canvas.setPointerCapture(e.pointerId);
+  if (e.button === 0) firing = true;
+  else drag = true;
 };
-canvas.onpointerup = () => (drag = false);
-canvas.onpointercancel = () => (drag = false);
 canvas.onpointermove = (e) => {
-  if (drag && mode === "play") {
-    yaw += e.movementX * 0.005;
-    pitch = T.MathUtils.clamp(pitch + e.movementY * 0.004, -0.48, 1.08);
+  if (active() && drag) {
+    yaw += e.movementX * 0.004;
+    pitch = clamp(pitch - e.movementY * 0.004, -1.2, 1.2);
+    nav = false;
+    track = false;
   }
+};
+canvas.onpointerup = canvas.onpointercancel = () => {
+  drag = firing = false;
 };
 addEventListener("blur", () => {
-  clearInput();
+  clear();
   pause();
 });
 addEventListener("pagehide", () => {
-  if (mode === "play" || mode === "lift" || mode === "flight") save();
+  if (active()) save();
 });
-function controls(dt) {
-  const pad = navigator.getGamepads?.()?.[0];
-  const axis = (n) => (Math.abs(pad?.axes[n] || 0) > 0.19 ? pad.axes[n] : 0);
-  const btn = (n) => !!pad?.buttons[n]?.pressed;
-  const key = (k) => Number(down.has(k));
-  yaw += (key("ArrowRight") - key("ArrowLeft") + axis(2)) * dt * 2.3;
-  pitch = T.MathUtils.clamp(
-    pitch + (key("ArrowDown") - key("ArrowUp") + axis(3)) * dt * 1.55,
-    -0.48,
-    1.08,
-  );
-  const a = key("KeyD") - key("KeyA") + axis(0),
-    b = key("KeyS") - key("KeyW") + axis(1),
-    n = Math.max(1, Math.hypot(a, b));
-  const c = Math.cos(yaw),
-    s = Math.sin(yaw);
-  const k = {
-    x: (a * c - b * s) / n,
-    z: (a * s + b * c) / n,
-    jump: jump || (btn(0) && !gameJump),
-    dash: dash || (btn(2) && !gameDash),
-    assist,
-  };
-  gameJump = btn(0);
-  gameDash = btn(2);
-  jump = false;
-  dash = false;
-  return k;
+const keydown = (k) => Number(keys.has(k));
+function update(dt) {
+  const x = keydown("KeyD") - keydown("KeyA"),
+    f = keydown("KeyW") - keydown("KeyS"),
+    y = keydown("Space") - Math.max(keydown("KeyX"), keydown("ControlLeft"));
+  const turn = keydown("ArrowRight") - keydown("ArrowLeft"),
+    tilt = keydown("ArrowUp") - keydown("ArrowDown");
+  if (turn || tilt) {
+    nav = track = false;
+    yaw += turn * dt * 2.31;
+    pitch = clamp(pitch + tilt * dt * 1.65, -1.2, 1.2);
+  }
+  if (x || y || f) nav = false;
+  const guide = sim.guide().clone().sub(sim.p);
+  const v = nav
+    ? guide.clone().multiplyScalar(0.064).clampLength(0, 1)
+    : new V(
+        x * Math.cos(yaw) + f * Math.sin(yaw),
+        y,
+        x * Math.sin(yaw) - f * Math.cos(yaw),
+      );
+  if (nav || track) {
+    const a =
+      track && sim.target
+        ? sim.target.p.clone().sub(sim.p)
+        : track || sim.mode === "escort"
+          ? sim.objective.clone().sub(sim.p)
+          : guide;
+    if (a.length() > 5) {
+      yaw += wrap(Math.atan2(a.x, -a.z) - yaw) * (1 - Math.exp(-dt * 5));
+      pitch +=
+        (clamp(Math.asin(a.y / a.length()), -0.94, 0.94) - pitch) *
+        (1 - Math.exp(-dt * 5));
+    }
+  }
+  if (nav && guide.length() < 7 && sim.mode !== "escort") {
+    nav = false;
+    pitch = 0;
+    if (sim.mode === "boss" || sim.mode === "forge") track = true;
+  }
+  bank += (x - bank) * dt * 5;
+  sim.step(dt, {
+    ...v,
+    boost: keys.has("ShiftLeft") || keys.has("ShiftRight"),
+    fire: firing || keys.has("KeyJ"),
+    barrier: edges.has("KeyE"),
+    scan: edges.has("KeyQ"),
+    use: edges.has("KeyF"),
+  });
+  edges.clear();
+}
+let pins = [],
+  used = 0;
+function pin(point, label, kind = "", focus = false) {
+  const v = point.clone().project(camera);
+  const outside =
+    v.z > 1 || v.z < 0 || Math.abs(v.x) > 0.85 || Math.abs(v.y) > 0.72;
+  if (outside && !focus) return;
+  let p = pins[used++];
+  if (!p) {
+    p = document.createElement("div");
+    p.innerHTML = "<b></b><span></span>";
+    $("markers").append(p);
+    pins.push(p);
+  }
+  p.hidden = false;
+  p.className = "pin " + kind;
+  let x = v.x,
+    y = -v.y;
+  if (outside) {
+    const rel = point.clone().sub(sim.p);
+    x = rel.x * Math.cos(yaw) + rel.z * Math.sin(yaw);
+    y = -rel.y;
+    if (Math.abs(x) + Math.abs(y) < 0.25) x = 1;
+    const scale = Math.max(Math.abs(x) / 0.77, Math.abs(y) / 0.62);
+    x /= scale;
+    y /= scale;
+  }
+  if (
+    Math.abs(x) < 0.16 &&
+    y > 0.02 &&
+    y < 0.54 &&
+    point.distanceTo(sim.p) < 34
+  )
+    y = -0.18;
+  p.style.left = (x + 1) * 50 + "%";
+  p.style.top = (y + 1) * 50 + "%";
+  p.firstChild.textContent = outside ? "➤" : kind === "foe" ? "◎" : "◇";
+  p.firstChild.style.transform = outside
+    ? "rotate(" + Math.atan2(y, x) + "rad)"
+    : "";
+  p.lastChild.textContent = label;
+  p.lastChild.hidden = !label;
+}
+const ctx = $("map").getContext("2d");
+function radar() {
+  ctx.clearRect(0, 0, 240, 240);
+  ctx.save();
+  ctx.translate(120, 120);
+  function dot(p, c, size) {
+    const a = p.x * 0.256,
+      b = p.z * 0.256;
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.arc(a, b, size, 0, TAU);
+    ctx.fill();
+  }
+  const o = new V();
+  dot(o, "#041423c9", 115);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#b1ffef88";
+  ctx.stroke();
+  dot(o, "#496779", 31);
+  dot(o, "#0c1721", 25);
+  ctx.rotate(-yaw);
+  for (const i of sim.available) dot(districts[i].at, "#89e2f2", 5);
+  for (const r of relics)
+    if (!sim.d.logs.includes(r.i)) dot(r.p, "#f5cc92", 2.5);
+  dot(sim.objective, "#ffab36", 8);
+  for (const u of sim.units) dot(u.p, "#ff495e", 4);
+  const x = sim.p.x * 0.256,
+    z = sim.p.z * 0.256;
+  ctx.translate(x, z);
+  ctx.rotate(yaw);
+  ctx.fillStyle = "white";
+  ctx.beginPath();
+  ctx.moveTo(0, -13);
+  ctx.lineTo(9, 10);
+  ctx.lineTo(0, 6);
+  ctx.lineTo(-9, 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 }
 function hud(dt) {
-  const p = run.p,
-    d = run.data,
-    z = zones[d.zone],
-    goal = run.blocks.at(-1);
-  $("count").textContent = "◇  " + d.echoes.length + " / 9";
-  $("height").textContent = Math.round(z.height + p.y) + " m";
-  $("timer").textContent = fmt(d.seconds);
-  $("progress").firstElementChild.style.width =
-    Math.max(1, Math.min(100, (p.z / goal.z) * 100)) + "%";
-  $("charge").textContent = p.charge ? "◆  Dash ready" : "◇  Land to recharge";
-  $("charge").style.opacity = p.charge ? "1" : ".65";
-  const i = run.furthest,
-    next = run.blocks[i + 1];
-  $("hint").textContent =
-    i === 0 && d.zone === 0
-      ? "WASD   Move     /     SPACE   Jump     /     SHIFT   Dash"
-      : next?.type === "spring"
-        ? "AMBER   /   Automatic launch"
-        : next?.type === "fragile"
-          ? "RED   /   Keep moving"
-          : i === 1 && d.zone === 0
-            ? "GOLD   /   Collect echoes"
-            : i === 4 && d.zone === 0
-              ? "Long gap   /   Jump, then dash"
-              : i === goal.i
-                ? "Enter the ring"
-                : "C   Recenter     /     P   Pause";
+  used = 0;
+  const s = sim,
+    d = s.d,
+    boss = s.mode === "boss",
+    obj = s.objective,
+    dist = Math.round(s.p.distanceTo(obj)),
+    i = s.selected;
+  let task = i < 4 ? districts[i].name : "Flight recorder",
+    desc = "R  ·  Cruise to beacon",
+    prompt = "",
+    alert = "";
+  if (s.mode === "roam") {
+    if (s.near >= 0) {
+      prompt = "F   /   Link to " + districts[s.near].name;
+      desc = "Beacon within range";
+    } else if (nav) desc = "Cruise active   /   WASD to disengage";
+    else if (i === 3) desc = "The three keys are online. Enter the crown.";
+  }
+  if (s.mode === "escort") {
+    task = "Escort the barge";
+    desc =
+      "Transit " +
+      Math.floor(s.tow * 100) +
+      "%   /   Hull " +
+      Math.ceil(s.integrity) +
+      "%";
+    prompt =
+      dist > 103
+        ? "Return to barge   /   R"
+        : s.integrity < 96 && dist < 65
+          ? "F   /   Repair · 25 boost"
+          : s.tow === 1
+            ? "Clear remaining drones"
+            : "Stay within 103 m";
+  }
+  if (s.mode === "forge") {
+    task = "Capture seal " + (s.seal + 1);
+    desc =
+      "Link " +
+      Math.floor(s.charge * 100) +
+      "%   /   " +
+      s.units.length +
+      " guards";
+    prompt =
+      dist < 38 ? "Hold position   /   J to pulse" : "R   /   Cruise to seal";
+  }
+  $("enemy").hidden = !boss;
+  if (boss) {
+    task = ["Break the locks", "Purge the guard", "Overload the eye"][s.phase];
+    $("stage").textContent = "Phase 0" + (s.phase + 1);
+    let life =
+      s.phase === 1
+        ? s.units.length / 6
+        : s.locks.reduce((n, l) => n + l.hp, 0) / (s.phase === 0 ? 396 : 600);
+    $("life").style.width = clamp(life * 100, 0, 100) + "%";
+    desc = "C  ·  Track    /    E  ·  Barrier";
+    if (!s.target) prompt = "Close to " + s.range + " m   /   R to cruise";
+    if (s.wave < 1.7 || s.rings.some((r) => !r.used && r.r < radius(s.p)))
+      alert =
+        s.ward > 0 || Math.abs(s.p.y - 670) > 40
+          ? "Shock front   /   Clear"
+          : "Shock front   /   Rise above 710 m or use E";
+  }
+  if (boss && s.needed && !s.target && Math.abs(s.p.y - s.needed.p.y) > 39)
+    prompt =
+      "Match lock altitude  /  " + Math.round(s.needed.p.y) + " m   ·   R";
+  if (boss && s.phase === 2) {
+    if (s.open > 0) prompt = "Eye exposed   /   J · " + s.open.toFixed(1) + "s";
+    else if (s.focus < 2.7) {
+      alert = s.focus < 1.7 ? "E   /   Barrier now" : "Prepare barrier";
+      prompt = "Gaze impact in " + s.focus.toFixed(1) + "s";
+    } else prompt = "Reflect the gaze with E  /  " + Math.ceil(s.focus) + "s";
+  }
+  $("alert").style.color = alert.includes("now") ? "var(--blue)" : "";
+  if (
+    radius(s.p) < 189.1 ||
+    radius(s.p) > 398.9 ||
+    s.p.y <= 55 ||
+    s.p.y >= 794
+  ) {
+    if (!prompt) prompt = "Flight boundary  /  Turn toward the channel";
+  }
+  $("reticle").hidden = !firstPerson;
+  if (!boss || !s.target)
+    pin(
+      obj,
+      dist +
+        " m  " +
+        (obj.y - s.p.y > 14 ? "↑" : obj.y - s.p.y < -14 ? "↓" : ""),
+      "",
+      true,
+    );
+  if (s.ping > 0) {
+    for (const r of relics)
+      if (!d.logs.includes(r.i) && i !== 4 + r.i) pin(r.p, "Echo");
+    for (const j of s.available)
+      if (j !== i) pin(districts[j].at, districts[j].name, "friend");
+  }
+  for (const u of [...s.units, ...s.locks]) {
+    const selected = s.target === u;
+    pin(
+      u.p,
+      selected
+        ? "J  ·  " + Math.ceil(u.hp) + " HP"
+        : u.id >= 1000
+          ? "LOCK"
+          : "",
+      "foe",
+      selected,
+    );
+  }
+  while (used < pins.length) pins[used++].hidden = true;
+  $("task").textContent = task;
+  $("desc").textContent = desc;
+  $("prompt").textContent = prompt;
+  $("alert").textContent = alert;
+  $("zone").textContent =
+    d.done.length + " / 3 online   ·   " + d.logs.length + " / 5 voices";
+  $("alt").textContent = Math.round(s.p.y) + " m   /   " + seconds(d.time);
+  $("hval").textContent = Math.ceil(s.hp) + " / " + s.maxHP;
+  $("hp").style.width = (s.hp / s.maxHP) * 100 + "%";
+  $("fuel").style.width = s.fuel + "%";
+  $("tools").textContent =
+    "Q   " +
+    (s.scan > 0 ? Math.ceil(s.scan) + "s" : "Scan") +
+    "    E   " +
+    (s.ward > 0
+      ? "Shielded"
+      : s.guard > 0
+        ? Math.ceil(s.guard) + "s"
+        : "Barrier") +
+    "    " +
+    (track ? "Tracking" : nav ? "Cruise" : "Manual");
+  $("tip").textContent =
+    s.mode === "roam"
+      ? "WASD Move   /   Space Up   /   X Down   /   Shift Boost   /   R Cruise   /   Tab Chart   /   V View   /   P Pause"
+      : "J or Click Pulse   /   E Barrier   /   Q Scan   /   C Track   /   R Cruise   /   P Pause";
   notice -= dt;
-  if (notice <= 0) $("toast").textContent = "";
-  marker.set(goal.x, goal.y + 7, goal.z);
-  const dist = marker.distanceTo(camera.position);
-  marker.project(camera);
-  $("mark").hidden =
-    marker.z > 1 ||
-    marker.z < 0 ||
-    Math.abs(marker.x) > 0.9 ||
-    Math.abs(marker.y) > 0.85 ||
-    dist < 13;
-  $("mark").style.left = (marker.x + 1) * 50 + "%";
-  $("mark").style.top = (1 - marker.y) * 50 + "%";
-  $("mark").lastElementChild.textContent =
-    Math.round(Math.hypot(p.x - goal.x, p.z - goal.z)) + " m";
+  if (notice <= 0) $("notice").textContent = "";
+  shake = Math.max(0, shake - dt * 3);
+  $("damage").style.opacity = shake;
+  radar();
 }
+const demo = new Campaign();
+demo.p.set(0, 668, 348);
 function frame(now) {
-  const dt = Math.min(0.09, Math.max(0, (now - last) * 0.001));
+  const dt = Math.min(0.083, Math.max(0, (now - last) * 0.001));
   last = now;
-  if (mode === "play") {
-    buffer += dt;
-    while (buffer >= 1 / 120 && mode === "play") {
-      run.step(1 / 120, controls(1 / 120));
-      buffer -= 1 / 120;
+  if (active()) {
+    acc += dt;
+    while (active() && acc >= 1 / 90) {
+      acc -= 1 / 90;
+      update(1 / 90);
     }
-    const speed = Math.hypot(run.p.vx, run.p.vz);
-    score(run.data.zone, speed);
-    if (run.p.on >= 0 && speed > 1) {
-      walk += dt * speed;
-      if (walk > 2.03) {
-        sound("step");
-        walk = 0;
-      }
-    }
+    score(
+      sim.mode === "boss" ? 2 : sim.mode === "roam" ? 0 : 1,
+      sim.v.length() * 0.17,
+    );
   }
-  if (mode === "lift") {
-    transition += dt;
-    if (transition > 1.85) {
-      if (run.data.zone < 2) enterFlight();
-      else arrive();
-    }
-  }
-  if (mode === "flight") flightFrame(dt);
-  if (flight) {
-    renderer.render(flyScene, camera);
-    requestAnimationFrame(frame);
-    return;
-  }
-  const p = run.p;
-  time += dt;
-  updatePilot(time, dt);
-  const title =
-    mode === "home" ||
-    mode === "confirm" ||
-    (mode === "settings" && !profile.progress);
-  if (run.data.complete) {
-    camera.position.set(p.x - 6, p.y + 3.5, p.z + 8);
-    aim.set(p.x - 10, p.y + 6, p.z - 8);
-  } else if (title) {
-    camera.position.set(-1.02 + Math.sin(time * 0.16) * 0.2, 2.13, 5.05);
-    aim.set(-5.25, 2.08, -8);
+  const s = sim || demo;
+  if (active() || !sim) t += dt;
+  if (!sim) {
+    camera.position.set(-1.25 + Math.sin(t * 0.24) * 0.25, 672.6, 363.8);
+    camera.lookAt(-12, 673.4, 329);
+    camera.fov = 54;
   } else {
-    const dist = 6.15,
-      angle = mode === "lift" ? yaw + transition * 0.58 : yaw;
-    camera.position.set(
-      p.x - Math.sin(angle) * dist * Math.cos(pitch),
-      p.y +
-        2.12 +
-        dist * Math.sin(pitch) +
-        (mode === "lift" ? transition * transition * 3 : 0),
-      p.z + Math.cos(angle) * dist * Math.cos(pitch),
+    const dir = new V(
+      Math.sin(yaw) * Math.cos(pitch),
+      Math.sin(pitch),
+      -Math.cos(yaw) * Math.cos(pitch),
     );
-    camera.position.y = Math.max(camera.position.y, p.y + 0.55);
-    aim.set(
-      p.x + Math.sin(angle) * 2.5,
-      p.y + 1.24 - Math.sin(pitch) * 2.5,
-      p.z - Math.cos(angle) * 2.5,
+    camera.position
+      .copy(s.p)
+      .addScaledVector(dir, firstPerson ? 1 : -13)
+      .add(new V(0, firstPerson ? 0.6 : 3.95, 0));
+    camera.lookAt(
+      s.p
+        .clone()
+        .addScaledVector(dir, 44)
+        .add(new V(0, firstPerson ? 0.6 : 3.7, 0)),
     );
+    camera.fov += ((s.boost ? 79 : 65) - camera.fov) * (1 - Math.exp(-dt * 7));
   }
-  zoom += ((p.dash > 0 ? 9 : 0) - zoom) * (1 - Math.exp(-dt * 13));
-  camera.fov = (title ? 55 : 66) + zoom;
   camera.updateProjectionMatrix();
-  camera.lookAt(aim);
   camera.updateMatrixWorld();
-  const dawn =
-    run.data.zone === 2
-      ? run.data.complete
-        ? 1
-        : mode === "lift"
-          ? Math.min(1, transition / 1.75)
-          : 0
-      : 0;
-  updateCity(time, camera, dawn);
-  if (mode === "play" || mode === "lift") hud(dt);
+  visuals.render(s, t, sim ? yaw : 0, dt, sim ? bank : 0, !!sim && firstPerson);
+  if (active()) hud(dt);
+  else $("damage").style.opacity = 0;
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
-load(fresh());
 home();
+soundText();
 requestAnimationFrame(frame);
 if (DEBUG_GAME)
-  window.session = {
-    enterFlight,
-    get run() {
-      return run;
+  window.testFlight = {
+    begin,
+    get sim() {
+      return sim;
     },
     get mode() {
       return mode;
     },
-    start,
-    controls,
-    arrive,
+    play,
   };
