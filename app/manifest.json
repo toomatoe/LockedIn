@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "LockedIn",
+  "version": "1.2.0",
+  "description": "A quiet desk for studying, reading and building, with a companion panel for your sources.",
+  "permissions": ["sidePanel", "contextMenus", "storage", "alarms"],
+  "icons": {"128":"fox.png"},
+  "action": {"default_title":"Open LockedIn beside this page"},
+  "side_panel": {"default_path":"index.html"},
+  "background": {"service_worker":"worker.js"}
+}

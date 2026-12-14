@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>LockedIn</title>
+    <link rel="icon" href="fox.png" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="core.js"></script>
+    <script defer src="desk.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 40 40" fill="currentColor">
+          <path
+            d="M16 36Q9 16 31 4Q34 19 20 24L28 10Q14 24 19 36M13 30Q2 27 3 13Q14 15 14 25L7 18ZM20 33Q23 23 37 22Q34 33 20 33"
+          /></svg
+        >LockedIn
+      </div>
+      <nav>
+        <button data-icon="home" id="home" class="selected">Desk</button
+        ><button data-icon="calendar" id="planner">Planner</button
+        ><button data-icon="book" id="journal">Journal</button
+        ><button data-icon="chart" id="stats">Insights</button>
+      </nav>
+      <div class="tools">
+        <button id="expand" title="Full desk" data-icon="expand"></button
+        ><button id="panel" title="Open side panel" data-icon="panel"></button
+        ><button id="sound" title="Spotify and sound" data-icon="music"></button
+        ><button id="profile" title="Profile and scenery"></button>
+      </div>
+    </header>
+    <main>
+      <section class="focus">
+        <button id="workspace" data-icon="folder">
+          <span id="project"></span><i data-icon="down"></i>
+        </button>
+        <input
+          id="goal"
+          maxlength="125"
+          placeholder="What are you working on?"
+          aria-label="Focus goal"
+          autocomplete="off"
+        />
+        <div class="modes">
+          <button data-min="25">25 min</button
+          ><button data-min="50">50 min</button
+          ><button data-min="0">Open</button
+          ><button
+            data-min="custom"
+            title="Custom minutes"
+            data-icon="sliders"
+          ></button>
+        </div>
+        <div id="time">25:00</div>
+        <div class="controls">
+          <button id="reset" title="Reset session" data-icon="reset"></button
+          ><button id="start"></button
+          ><button
+            id="finish"
+            title="Finish and reflect"
+            data-icon="check"
+          ></button>
+        </div>
+        <div id="status" role="status"></div>
+      </section>
+      <div class="dock">
+        <section class="card">
+          <h2>
+            <i data-icon="link"></i>Sources<button
+              id="add"
+              title="Add source"
+              data-icon="plus"
+            ></button>
+          </h2>
+          <div id="links"></div>
+        </section>
+        <section class="card">
+          <h2>
+            <i data-icon="edit"></i>Scratchpad<button id="recall">Recall</button
+            ><button
+              id="write"
+              title="Expand notes"
+              data-icon="expand"
+            ></button>
+          </h2>
+          <textarea
+            id="notes"
+            aria-label="Scratchpad"
+            placeholder="Jot down a thought, question, or reminder…"
+          ></textarea>
+        </section>
+      </div>
+      <footer>
+        <button id="today" data-icon="chart"></button
+        ><button id="scene" data-icon="mountain">Blue hour</button>
+      </footer>
+    </main>
+    <aside hidden id="player" class="card">
+      <h2>
+        Sound<button id="hide" title="Hide player" data-icon="close"></button>
+      </h2>
+      <div id="embed"></div>
+      <form id="spotify">
+        <input
+          placeholder="Paste a Spotify playlist or track link"
+          aria-label="Spotify URL"
+          required
+        /><button class="accent">Load</button>
+      </form>
+      <div class="row">
+        <button id="web">Spotify Web Player ↗</button
+        ><button id="noise">Play rain</button>
+      </div>
+    </aside>
+    <dialog>
+      <div class="row">
+        <h2 id="headline"></h2>
+        <button id="close" title="Close" data-icon="close"></button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

@@ -1,0 +1,51 @@
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: "clip",
+      title: "Save to LockedIn",
+      contexts: ["page", "link", "selection"],
+      documentUrlPatterns: ["https://*/*", "http://*/*"],
+    });
+    chrome.contextMenus.create({
+      id: "desk",
+      title: "Open LockedIn desk",
+      contexts: ["action"],
+    });
+  });
+});
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === "desk")
+    return chrome.tabs.create({ url: "index.html?desk" });
+  const url = info.linkUrl || info.pageUrl;
+  if (!/^https?:\/\//i.test(url)) return;
+  const { project = "Study" } = await chrome.storage.local.get("project");
+  const key = "clip:" + crypto.randomUUID();
+  await chrome.storage.local.set({
+    [key]: {
+      project,
+      url,
+      title: info.linkUrl ? new URL(url).hostname : tab.title,
+      quote: info.selectionText || "",
+    },
+  });
+  chrome.action.setBadgeText({ text: "+" });
+});
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === "bell") chrome.action.setBadgeText({ text: "Done" });
+});
+// Remember only tabs opened from a source. Other browser tabs are never enumerated.
+chrome.runtime.onMessage.addListener(async ({ url }, sender) => {
+  if (sender.id !== chrome.runtime.id || !/^https?:\/\//.test(url)) return;
+  const key = "source:" + url;
+  const id = (await chrome.storage.session.get(key))[key];
+  if (id != null) {
+    try {
+      const tab = await chrome.tabs.update(id, { active: true });
+      await chrome.windows.update(tab.windowId, { focused: true });
+      return;
+    } catch {}
+  }
+  const tab = await chrome.tabs.create({ url });
+  await chrome.storage.session.set({ [key]: tab.id });
+});
