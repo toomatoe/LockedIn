@@ -148,6 +148,7 @@ export class Campaign {
       ? districts[this.d.checkpoint - 1].at.clone()
       : new V(0, 232, 362);
     this.boost = false;
+    this.exhausted = false;
     this.v = new V();
     this.hp = this.maxHP;
     this.fuel = 100;
@@ -216,7 +217,9 @@ export class Campaign {
   guide() {
     let b = this.objective;
     if (this.mode === "escort")
-      b = barge(Math.max(0, this.tow - 0.057)).add(new V(0, 19, 0));
+      b = barge(Math.max(0, this.tow - 0.057)).add(
+        polar(32, 19, angle(this.ship)),
+      );
     if (this.mode === "roam" && this.selected < 4)
       b = b.clone().add(polar(22, 0, angle(b)));
     if (this.mode === "boss" && this.phase !== 1)
@@ -505,7 +508,7 @@ export class Campaign {
       if (
         dist > this.range ||
         u.hp <= 0 ||
-        (!u.x && u.id < 1000 && !unobstructed(this.p, u.p))
+        (u.id < 1000 && !unobstructed(this.p, u.p))
       )
         continue;
       const weight = dist * (u.id >= 1000 ? 0.84 : 1);
@@ -553,7 +556,9 @@ export class Campaign {
     this.time += dt;
     this.d.time += dt;
     const dir = new V(k.x || 0, k.y || 0, k.z || 0).clampLength(0, 1);
-    const boost = k.boost && this.fuel > 1 && dir.lengthSq() > 0.1;
+    if (this.fuel < 1) this.exhausted = true;
+    if (this.fuel >= 25) this.exhausted = false;
+    const boost = k.boost && !this.exhausted && dir.lengthSq() > 0.1;
     this.boost = boost;
     this.fuel = clamp(
       this.fuel + dt * (boost ? -23 : this.d.chips.includes(2) ? 27 : 14),
@@ -577,6 +582,18 @@ export class Campaign {
       const close = this.p.distanceTo(this.ship) < 103;
       if (close && this.tow < 1) this.tow = Math.min(1, this.tow + dt / 48);
       this.ship = barge(this.tow);
+      // Keep both the suit and its trailing camera outside the moving barge.
+      const separation = this.p.clone().sub(this.ship);
+      if (separation.length() < 35) {
+        if (separation.length() < 10)
+          separation.copy(this.guide()).sub(this.ship);
+        separation.normalize();
+        this.p.copy(this.ship).addScaledVector(separation, 35);
+        this.v.addScaledVector(
+          separation,
+          -Math.min(0, this.v.dot(separation)),
+        );
+      }
       if (this.round < 3 && this.tow >= [0, 0.34, 0.68][this.round]) {
         this.round++;
         this.spawnPack(this.round + 1, this.ship);

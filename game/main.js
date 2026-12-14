@@ -204,7 +204,7 @@ function settings(back) {
     "settings",
     "Pilot systems",
     "Flight manual",
-    "WASD to fly. Space rises. Ctrl or X descends. Hold Shift to boost. Drag with the right mouse button or use the arrows to turn.\n\nTab opens the chart. R toggles cruise to your tracked objective. F links to a site or repairs the barge. C toggles tracking the closest threat.\n\nHold left mouse or J to pulse the nearest target in range. Q scans and stuns drones. E raises a barrier. Leave red waves by changing altitude. V switches to visor view. P or Esc pauses. M toggles audio. Assist reduces incoming damage.",
+    "WASD to fly. Space rises. X descends. Hold Shift to boost. Drag with the right mouse button or use the arrows to turn.\n\nTab opens the chart. R toggles cruise to your tracked objective. F links to a site or repairs the barge. C toggles tracking the closest threat.\n\nHold left mouse or J to pulse the nearest target in range. Q scans and stuns drones. E raises a barrier. Leave red waves by changing altitude. V switches to visor view. P or Esc pauses. M toggles audio. Assist reduces incoming damage.",
     [
       ["Back", back],
       [
@@ -395,6 +395,8 @@ function finish() {
   const d = sim.d;
   const end = (kind) => {
     d.ending = kind;
+    sim.endTime = 0;
+    sound("gate");
     delete profile.slot;
     profile.best = Math.min(profile.best || Infinity, d.time);
     store();
@@ -463,6 +465,10 @@ function event(name, arg) {
     sound("gate");
     nav = arg === 0;
     track = arg === 3 || arg === 2;
+  }
+  if (name === "link" && arg === 0) {
+    const diff = sim.ship.clone().sub(sim.p);
+    if (diff.length() > 10) yaw = Math.atan2(diff.x, -diff.z);
   }
   if (name === "pack")
     message("Interceptors inbound   /   Wave " + arg + " of 3", 2);
@@ -573,7 +579,7 @@ addEventListener("keydown", (e) => {
     else $("actions").firstChild.click();
     return;
   }
-  if (!active()) return;
+  if (!active() || e.ctrlKey || e.metaKey || e.altKey) return;
   e.preventDefault();
   if (k === "KeyR") {
     nav = !nav;
@@ -618,7 +624,7 @@ const keydown = (k) => Number(keys.has(k));
 function update(dt) {
   const x = keydown("KeyD") - keydown("KeyA"),
     f = keydown("KeyW") - keydown("KeyS"),
-    y = keydown("Space") - Math.max(keydown("KeyX"), keydown("ControlLeft"));
+    y = keydown("Space") - keydown("KeyX");
   const turn = keydown("ArrowRight") - keydown("ArrowLeft"),
     tilt = keydown("ArrowUp") - keydown("ArrowDown");
   if (turn || tilt) {
@@ -822,6 +828,12 @@ function hud(dt) {
       prompt = "Gaze impact in " + s.focus.toFixed(1) + "s";
     } else prompt = "Reflect the gaze with E  /  " + Math.ceil(s.focus) + "s";
   }
+  if (boss && s.phase === 2 && s.open > 0 && s.p.distanceTo(s.eye) > s.range)
+    prompt = "Eye beyond range   /   R to close";
+  if (s.mode === "escort" && s.integrity < 96 && s.fuel < 25 && dist < 65)
+    prompt = "Repair requires 25 boost";
+  if (boss && s.focus < 1.7 && s.phase === 2 && s.ward > s.focus)
+    alert = "Barrier ready   /   Reflecting";
   $("alert").style.color = alert.includes("now") ? "var(--blue)" : "";
   if (
     radius(s.p) < 189.1 ||
@@ -832,7 +844,7 @@ function hud(dt) {
     if (!prompt) prompt = "Flight boundary  /  Turn toward the channel";
   }
   $("reticle").hidden = !firstPerson;
-  if (!boss || !s.target)
+  if (!boss || (!s.target && s.phase === 1))
     pin(
       obj,
       dist +
@@ -857,7 +869,7 @@ function hud(dt) {
           ? "LOCK"
           : "",
       "foe",
-      selected,
+      selected || (!s.target && (u === s.needed || u.id === 1100)),
     );
   }
   while (used < pins.length) pins[used++].hidden = true;
@@ -871,6 +883,7 @@ function hud(dt) {
   $("hval").textContent = Math.ceil(s.hp) + " / " + s.maxHP;
   $("hp").style.width = (s.hp / s.maxHP) * 100 + "%";
   $("fuel").style.width = s.fuel + "%";
+  $("fuel").style.background = s.exhausted ? "var(--red)" : "";
   $("tools").textContent =
     "Q   " +
     (s.scan > 0 ? Math.ceil(s.scan) + "s" : "Scan") +
@@ -909,11 +922,25 @@ function frame(now) {
     );
   }
   const s = sim || demo;
-  if (active() || !sim) t += dt;
-  if (!sim) {
-    camera.position.set(-1.25 + Math.sin(t * 0.24) * 0.25, 672.6, 363.8);
-    camera.lookAt(-12, 673.4, 329);
-    camera.fov = 54;
+  if (active() || !sim || mode === "end") t += dt;
+  if (mode === "end") {
+    s.endTime += dt;
+    score(0, 1);
+  }
+  if (!sim || mode === "end" || mode === "choice") {
+    if (sim) {
+      const ang = angle(s.p),
+        orbit = ang + 0.12 * Math.sin((s.endTime || 0) * 0.5);
+      camera.position.copy(
+        polar(342, 683 + Math.min(26, (s.endTime || 0) * 6), orbit),
+      );
+      camera.lookAt(polar(88, 663, ang - 0.96));
+      camera.fov = 55;
+    } else {
+      camera.position.set(-1.25 + Math.sin(t * 0.24) * 0.25, 672.6, 363.8);
+      camera.lookAt(-12, 673.4, 329);
+      camera.fov = 54;
+    }
   } else {
     const dir = new V(
       Math.sin(yaw) * Math.cos(pitch),

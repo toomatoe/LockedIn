@@ -283,6 +283,13 @@ export function architecture(scene) {
     for (let j = 0; j < 8; j++)
       bar(light, amber, a, r + 16, top - j * 5, 27, 1, 20);
   }
+  // Depth below the intake remains visible when diving.
+  cyl(scene, black, 0, -181, 0, 601, 18);
+  for (let i = 0; i < 9; i++) {
+    const r = 117 + i * 41;
+    ring(scene, steel, 0, -149, 0, r, 12, false, true, 112);
+    ring(scene, i % 3 ? cyan : amber, 0, -135, 0, r, 1.35, true, true, 112);
+  }
   // The ribs of the skylight converge above the playable space.
   for (let i = 0; i < 32; i++) {
     const a = (TAU * i) / 32;

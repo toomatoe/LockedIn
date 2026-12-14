@@ -494,8 +494,22 @@ export function warden(scene) {
     const charged = sim.phase === 2 && sim.open <= 0 && sim.focus < 2.4;
     flare.scale.setScalar(charged ? 198 : 105);
     const hostile = sim.mode === "boss";
+    const calm = sim.d.ending === "choir";
+    flare.material.color.set(calm || sim.open > 0 ? cyan : 0xff3714);
+    iris.children[0].material = material(
+      calm || sim.open > 0 ? cyan : red,
+      true,
+    );
+    g.position.y =
+      sim.d.ending === "release"
+        ? 670 - 32 * (1 - Math.exp(-sim.endTime))
+        : 670;
+    heart.rotation.x =
+      sim.d.ending === "release" ? 0.74 * (1 - Math.exp(-sim.endTime)) : 0;
     iris.scale.setScalar(hostile ? 1.09 + 0.09 * Math.sin(t * 5) : 0.83);
     flare.material.opacity = hostile ? 0.96 : 0.5;
+    if (sim.d.ending === "release")
+      iris.scale.setScalar(Math.max(0.05, 1 - sim.endTime * 0.56));
     limbs.forEach(({ arm, elbow, k }) => {
       arm.rotation.z =
         (k ? -1 : 0.53) + Math.sin(t * (hostile ? 1.19 : 0.45) + k * 2) * 0.23;

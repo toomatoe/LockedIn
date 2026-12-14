@@ -4,7 +4,7 @@ Select **New campaign**. Press **Tab** to select an operation and engage cruise,
 
 | Controls | Action |
 |---|---|
-| WASD · Space · X or Ctrl | Fly horizontally, climb, descend |
+| WASD · Space · X | Fly horizontally, climb, descend |
 | Right drag or arrows · V | Turn and look around, switch between chase and visor cameras |
 | Shift · R | Boost, toggle cruise to the objective |
 | Tab · F | Flight chart, interact or spend 25 boost to repair a nearby barge |

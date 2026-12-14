@@ -130,3 +130,33 @@ test("a barrier stops hits and has a recharge window", () => {
   s.damage(50);
   assert.equal(s.hp, 50);
 });
+
+test("activating the escort from its center does not trap the camera in the hull", () => {
+  const s = new Campaign();
+  s.p.copy(s.ship);
+  s.step(dt, { use: true });
+  assert.equal(s.mode, "escort");
+  for (let i = 0; i < 600; i++) {
+    assert.ok(s.p.distanceTo(s.ship) > 34.99);
+    step(s, { fire: true });
+  }
+});
+test("saving a partly solved mirror bank keeps exactly its current alignment", () => {
+  const s = new Campaign();
+  travel(s, 1);
+  for (const n of [0, 1, 1, 0]) s.dial(n);
+  const resumed = new Campaign(JSON.parse(JSON.stringify(s.d)));
+  assert.equal(resumed.d.bank, 1);
+  travel(resumed, 1);
+  for (const n of [2, 2, 0, 2, 2, 2, 3, 3, 4]) resumed.dial(n);
+  assert.deepEqual(resumed.d.done, [1]);
+});
+test("holding boost at empty cannot stutter between full speed and idle", () => {
+  const s = new Campaign();
+  s.fuel = 0.5;
+  for (let i = 0; i < 120; i++) {
+    s.step(dt, { x: 1, boost: true });
+    assert.equal(s.boost, false);
+  }
+  assert.ok(s.fuel > 15);
+});

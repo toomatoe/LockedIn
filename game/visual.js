@@ -62,6 +62,23 @@ export function world(scene) {
     shock = [];
   const tracer = box(scene, cyan, 0, 0, 0, 1, 1, 1, true);
   const spark = glow(scene, cyan, 0, 0, 0, 11);
+  const gaze = box(scene, red, 0, 0, 0, 1, 1, 1, true);
+  const wake = group(scene);
+  const streaks = [];
+  for (let i = 0; i < 70; i++) {
+    const o = box(
+      wake,
+      cyan,
+      0,
+      0,
+      0,
+      0.022,
+      0.022,
+      0.7 + (i % 7) * 0.33,
+      true,
+    );
+    streaks.push(o);
+  }
   const sparks = [];
   function burst(p) {
     for (let j = 0; j < 14; j++) {
@@ -91,6 +108,33 @@ export function world(scene) {
   }
   function render(sim, t, yaw, dt, strafe, visor) {
     city(t, sim.p.y);
+    wake.visible = sim.boost;
+    if (wake.visible) {
+      wake.position.copy(sim.p);
+      wake.lookAt(sim.p.clone().add(sim.v));
+      streaks.forEach((o, i) => {
+        const a = i * 2.39996,
+          r = 6 + (i % 11);
+        o.position.set(
+          Math.cos(a) * r,
+          Math.sin(a) * r,
+          43 - ((i * 7.13 + t * 80) % 47),
+        );
+      });
+    }
+    gaze.visible =
+      sim.mode === "boss" &&
+      sim.phase === 2 &&
+      (sim.focus < 2.25 || sim.focus > 8.6);
+    if (gaze.visible) {
+      const target = sim.eye,
+        hit = sim.focus > 8.6;
+      gaze.material = material(hit && sim.open > 0 ? cyan : red, true);
+      const w = hit ? 1.75 : 0.12;
+      gaze.position.lerpVectors(target, sim.p, 0.5);
+      gaze.lookAt(target);
+      gaze.scale.set(w, w, target.distanceTo(sim.p));
+    }
     suit(sim, t, yaw, strafe, visor);
     boss(sim, t);
     ports.forEach(({ g, rot }, i) => {
@@ -98,6 +142,7 @@ export function world(scene) {
         !sim.d.done.includes(i) &&
         sim.mode === "roam" &&
         (i !== 3 || sim.d.done.length === 3);
+      if (g.position.distanceTo(sim.p) < 17) g.visible = false;
       rot.rotation.z = t * 0.18;
     });
     seals.forEach(({ g, rot }, i) => {
