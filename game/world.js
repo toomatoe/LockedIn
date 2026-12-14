@@ -136,6 +136,7 @@ export class Run {
     this.spawn();
   }
   spawn() {
+    this.furthest = this.data.save;
     for (const b of this.blocks) b.collapse = 0;
     const b = this.blocks[this.data.save];
     this.p = {

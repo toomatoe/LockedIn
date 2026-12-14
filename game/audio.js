@@ -58,6 +58,10 @@ export function score(zone, speed) {
   beat++;
 }
 export function sound(s) {
+  if (s === "step") {
+    note(103, 0.095, 0.13, "triangle", 0, 47);
+    note(990, 0.044, 0.025, "sine", 0, 410);
+  }
   if (s === "jump") note(128, 0.24, 0.22, "sine", 0, 340);
   if (s === "land") note(120, 0.15, 0.32, "triangle", 0, 34);
   if (s === "dash" || s === "spring")

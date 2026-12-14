@@ -588,7 +588,78 @@ export function city(scene, run) {
     }),
   );
   scene.add(dust);
-  return (time, cam) => {
+  // Rain in the lower pressure band. Keep all drops in one dynamic line buffer.
+  let rain;
+  if (index === 1) {
+    const vertices = new Float32Array(900 * 6);
+    for (let i = 0; i < vertices.length; i += 6) {
+      vertices[i] = random() * 46 - 23;
+      vertices[i + 1] = random() * 42 - 11;
+      vertices[i + 2] = random() * 56 - 48;
+    }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute(
+      "position",
+      new T.BufferAttribute(vertices, 3).setUsage(T.DynamicDrawUsage),
+    );
+    rain = new T.LineSegments(
+      geo,
+      new T.LineBasicMaterial({
+        color: 0xb3cdff,
+        transparent: true,
+        opacity: 0.29,
+        depthWrite: false,
+      }),
+    );
+    rain.frustumCulled = false;
+    scene.add(rain);
+  }
+  const mirrors = [];
+  if (index === 2) {
+    // The high district is flanked by pivoting heliostat arrays.
+    const panelMat = mat(0x567792),
+      brass = mat(0xdb9847);
+    for (let i = 0; i < 5; i++)
+      for (const sign of [-1, 1]) {
+        const mount = group(scene, sign * 23, 18 + (i % 2) * 9, -19 - i * 36);
+        const pivot = group(mount);
+        const front = mesh(
+          pivot,
+          new T.CylinderGeometry(8, 8, 0.55, 12),
+          panelMat,
+        );
+        front.rotation.x = Math.PI / 2;
+        ring(pivot, 0, 0, 0.33, 7.97, 0.21, brass, 12);
+        ring(pivot, 0, 0, 0.35, 6.88, 0.055, sunmat, 12);
+        for (let j = 0; j < 6; j++)
+          box(pivot, iron, 0, 0, 0.31, 15.9, 0.15, 0.12).rotation.z =
+            (j * Math.PI) / 6;
+        mesh(pivot, new T.SphereGeometry(1.1, 12, 8), sunmat, 0, 0, 0.6);
+        box(mount, iron, 0, -29, 0, 1.1, 57, 1.5);
+        pivot.rotation.y = -sign * 0.79;
+        mirrors.push(pivot);
+      }
+  }
+  const dawn = glow(scene, 0, 16, gateZ + 5, 90, 0xffca7c, 0);
+  return (time, cam, finalLight = 0) => {
+    if (rain) {
+      const v = rain.geometry.attributes.position;
+      for (let i = 0; i < v.count; i += 2) {
+        const j = i * 3;
+        const y = (i * 7.14 + time * 26) % 42;
+        v.array[j + 1] = 29 - y;
+        v.setXYZ(i + 1, v.array[j] + 0.076, 28.37 - y, v.array[j + 2]);
+      }
+      v.needsUpdate = true;
+      rain.position.z = cam.position.z;
+    }
+    mirrors.forEach(
+      (m, i) =>
+        (m.rotation.x =
+          -0.42 + 0.19 * Math.cos(i + time * 0.25) + finalLight * 0.66),
+    );
+    dawn.material.opacity = finalLight;
+    key.intensity = 3.2 + finalLight * 4;
     dome.position.copy(cam.position);
     wheel.rotation.z = time * 0.015;
     dust.position.y = Math.sin(time * 0.23) * 2;

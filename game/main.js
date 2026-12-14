@@ -1,4 +1,4 @@
-import {Flight} from "./transfer.js";
+import { Flight } from "./transfer.js";
 import * as T from "three";
 import { Run, zones, fresh, memories } from "./world.js";
 import { city } from "./city.js";
@@ -56,7 +56,7 @@ let muted = !!profile.muted,
   quality = profile.quality || "Auto",
   storage = true;
 function save() {
-  if (run && !run.data.complete && mode !== "home" && mode !== "end")
+  if (run && !run.data.complete && ["play", "flight", "lift"].includes(mode))
     profile.progress = run.data;
   Object.assign(profile, { muted, assist, quality });
   try {
@@ -213,7 +213,7 @@ function clearInput() {
 function menu(kind, sub, title, desc, buttons) {
   mode = kind;
   clearInput();
-  document.exitPointerLock?.();
+
   $("menu").hidden = false;
   $("hud").hidden = true;
   $("menu").classList.toggle("compact", kind !== "home");
@@ -224,6 +224,7 @@ function menu(kind, sub, title, desc, buttons) {
     ...buttons.map(([label, action]) => {
       const b = document.createElement("button");
       b.textContent = label;
+      b.setAttribute("aria-label", label);
       b.onclick = action;
       return b;
     }),
@@ -578,7 +579,15 @@ function frame(now) {
       run.step(1 / 120, controls(1 / 120));
       buffer -= 1 / 120;
     }
-    score(run.data.zone, Math.hypot(run.p.vx, run.p.vz));
+    const speed = Math.hypot(run.p.vx, run.p.vz);
+    score(run.data.zone, speed);
+    if (run.p.on >= 0 && speed > 1) {
+      walk += dt * speed;
+      if (walk > 2.03) {
+        sound("step");
+        walk = 0;
+      }
+    }
   }
   if (mode === "lift") {
     transition += dt;
@@ -600,7 +609,10 @@ function frame(now) {
     mode === "home" ||
     mode === "confirm" ||
     (mode === "settings" && !profile.progress);
-  if (title) {
+  if (run.data.complete) {
+    camera.position.set(p.x - 6, p.y + 3.5, p.z + 8);
+    aim.set(p.x - 10, p.y + 6, p.z - 8);
+  } else if (title) {
     camera.position.set(-1.02 + Math.sin(time * 0.16) * 0.2, 2.13, 5.05);
     aim.set(-5.25, 2.08, -8);
   } else {
@@ -626,7 +638,15 @@ function frame(now) {
   camera.updateProjectionMatrix();
   camera.lookAt(aim);
   camera.updateMatrixWorld();
-  updateCity(time, camera);
+  const dawn =
+    run.data.zone === 2
+      ? run.data.complete
+        ? 1
+        : mode === "lift"
+          ? Math.min(1, transition / 1.75)
+          : 0
+      : 0;
+  updateCity(time, camera, dawn);
   if (mode === "play" || mode === "lift") hud(dt);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);

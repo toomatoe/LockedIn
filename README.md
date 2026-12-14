@@ -2,6 +2,8 @@
 
 A third-person platformer about delivering the last signal through a sunless city. Traverse layered skyways, fly the magnetic lifts and piece together the stories of the people who lived below.
 
+[**Download Meridian.html**](https://github.com/toomatoe/LockedIn/releases/download/v2.0.0/Meridian.html) · [Release notes](https://github.com/toomatoe/LockedIn/releases/tag/v2.0.0)
+
 ![Meridian at the edge of the Undertide](preview.jpg)
 
 **Meridian** is a third-person ascent through a city built around an artificial sun.
