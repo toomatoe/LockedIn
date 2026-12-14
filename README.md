@@ -47,6 +47,7 @@ python -m pip install playwright==1.56.0
 python -m playwright install chromium
 python tests/smoke.py
 python tests/views.py
+python scripts/package.py
 python tests/extension.py
 ~~~
 

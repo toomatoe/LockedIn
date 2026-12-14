@@ -1,13 +1,18 @@
 """Requires the full Playwright Chromium build with extension support."""
 import os
+from zipfile import ZipFile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright
 
-app = Path(__file__).resolve().parents[1] / "app"
+archive = Path(__file__).resolve().parents[1] / "LockedIn.zip"
 with sync_playwright() as pw, TemporaryDirectory() as folder:
+    app = Path(folder) / "LockedIn"
+    with ZipFile(archive) as package:
+        assert package.testzip() is None
+        package.extractall(app)
     context = pw.chromium.launch_persistent_context(
-        folder, executable_path=os.getenv("CHROMIUM"), channel="chromium", headless=True,
+        str(Path(folder)/"profile"), executable_path=os.getenv("CHROMIUM"), channel="chromium", headless=True,
         args=[f"--disable-extensions-except={app}", f"--load-extension={app}"])
     worker = (context.service_workers or [context.wait_for_event("serviceworker",timeout=10000)])[0]
     url = worker.url.rsplit("/",1)[0]+"/index.html"
