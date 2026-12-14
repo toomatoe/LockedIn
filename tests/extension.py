@@ -1,9 +1,10 @@
 """Requires the full Playwright Chromium build with extension support."""
 import os
+import re
 from zipfile import ZipFile
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 archive = Path(__file__).resolve().parents[1] / "LockedIn.zip"
 with sync_playwright() as pw, TemporaryDirectory() as folder:
@@ -21,16 +22,21 @@ with sync_playwright() as pw, TemporaryDirectory() as folder:
     panel.goto(url)
     assert worker.evaluate("async()=> (await chrome.sidePanel.getOptions({})).path")=="index.html"
     desk.fill("#notes","Hello")
-    panel.wait_for_function("document.querySelector('#notes').value==='Hello'")
+    expect(panel.locator("#notes")).to_have_value("Hello")
     worker.evaluate("""async()=>chrome.storage.local.set({'clip:test':{
         project:'Study',title:'Source',quote:'Test passage',url:'https://example.org/'}})""")
     for page in (desk,panel):
-        page.wait_for_function("document.querySelector('#notes').value.includes('Test passage')")
+        expect(page.locator("#notes")).to_have_value(re.compile("Test passage"))
         assert page.input_value("#notes").count("Test passage")==1
     panel.click("#start")
-    desk.wait_for_function("document.querySelector('#start').textContent==='Pause'")
+    expect(desk.locator("#start")).to_have_text("Pause")
     assert worker.evaluate("async()=>Boolean(await chrome.alarms.get('bell'))")
     desk.click("#start")
-    panel.wait_for_function("document.querySelector('#start').textContent==='Resume'")
+    expect(panel.locator("#start")).to_have_text("Resume")
+    panel.click("#expand")
+    expect(desk.locator("#start")).to_have_text("Resume")
+    desk.reload()
+    expect(desk.locator("#notes")).to_have_value(re.compile("Test passage"))
+    assert len([p for p in context.pages if p.url == url+"?desk"]) == 1
     context.close()
     print("Extension storage, side panel registration, clip routing and alarm passed")

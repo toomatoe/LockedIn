@@ -59,6 +59,72 @@ const Core = (() => {
     }
     return items;
   }
-  return { day, elapsed, clock, safe, music, calendar };
+  // Only accept data shaped like a local export. Never restart an old timer.
+  function restore(text) {
+    const data = JSON.parse(text);
+    const string = (v) => typeof v === "string";
+    const record = (v) =>
+      v !== null && typeof v === "object" && !Array.isArray(v);
+    const date = (v) =>
+      string(v) &&
+      /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+      day(new Date(v + "T12:00")) === v;
+    const validProject = (p) =>
+      record(p) &&
+      string(p.name) &&
+      p.name.trim() &&
+      string(p.notes) &&
+      string(p.goal) &&
+      Array.isArray(p.links) &&
+      p.links.every(
+        (l) => record(l) && string(l.title) && string(l.url) && safe(l.url),
+      ) &&
+      Array.isArray(p.tasks) &&
+      p.tasks.every(
+        (t) =>
+          record(t) &&
+          string(t.title) &&
+          date(t.due) &&
+          typeof t.done === "boolean",
+      ) &&
+      record(p.journal) &&
+      Object.entries(p.journal).every(
+        ([d, entry]) => date(d) && string(entry),
+      ) &&
+      (p.recallDraft === undefined ||
+        (record(p.recallDraft) &&
+          ["topic", "answer", "correction"].every((k) =>
+            string(p.recallDraft[k]),
+          )));
+    if (
+      !record(data) ||
+      !Array.isArray(data.projects) ||
+      !data.projects.every(validProject) ||
+      !Number.isInteger(data.current) ||
+      !data.projects[data.current] ||
+      !Array.isArray(data.history) ||
+      !data.history.every(
+        (h) =>
+          record(h) &&
+          date(h.day) &&
+          Number.isSafeInteger(h.ms) &&
+          h.ms >= 0 &&
+          ["project", "goal", "reflection", "next"].every((k) => string(h[k])),
+      ) ||
+      !Number.isInteger(data.minutes) ||
+      data.minutes < 0 ||
+      data.minutes > 240 ||
+      !Number.isInteger(data.dim) ||
+      data.dim < 0 ||
+      data.dim > 100 ||
+      !["Fox", "🐼", "🐱", "🐸"].includes(data.avatar) ||
+      !string(data.music) ||
+      !data.music ||
+      music("https://open.spotify.com/" + data.music) !== data.music
+    )
+      throw Error("Invalid backup");
+    return data;
+  }
+  return { day, elapsed, clock, safe, music, calendar, restore };
 })();
 if (typeof module !== "undefined") module.exports = Core;

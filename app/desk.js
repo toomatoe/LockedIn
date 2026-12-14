@@ -148,6 +148,14 @@ function commit() {
 function openUrl(url) {
   if (!safe(url)) return;
   if (!ext) return window.open(url, "_blank", "noopener,noreferrer");
+  if (
+    !document.body.classList.contains("panel") &&
+    currentWindow !== undefined
+  ) {
+    chrome.sidePanel
+      .open({ windowId: currentWindow })
+      .catch(() => toast("Click the fox to open the panel."));
+  }
   chrome.runtime.sendMessage({ url });
 }
 function sources() {
@@ -548,6 +556,65 @@ function stats() {
   }
 }
 $("today").onclick = $("stats").onclick = stats;
+function importBackup() {
+  if (state.timer.active)
+    return toast("Finish or reset your current timer before importing.");
+  const input = field("Select a backup", "", "file");
+  input.accept = ".json,application/json";
+  input.onchange = async () => {
+    const file = input.files[0];
+    if (!file) return;
+    try {
+      if (file.size > 12 * 1024 * 1024) throw Error();
+      const backup = Core.restore(await file.text());
+      if (!input.isConnected || !dialog.open) return;
+      modal(
+        "Restore this backup?",
+        node(
+          "p",
+          backup.projects.length +
+            " workspaces · " +
+            backup.history.length +
+            " saved sessions",
+        ),
+        node(
+          "p",
+          "This will replace your local workspaces, journal and settings. Unfinished timers won’t be restored.",
+        ),
+        button("Cancel", profile),
+        button(
+          "Replace local data",
+          () => {
+            const previous = state;
+            state = { ...backup, timer: idle(backup.minutes) };
+            if (!save()) {
+              state = previous;
+              return;
+            }
+            $("embed").replaceChildren();
+            $("player").hidden = true;
+            schedule();
+            render();
+            dialog.close();
+            toast("Backup restored.");
+          },
+          "accent",
+        ),
+      );
+    } catch {
+      input.value = "";
+      toast("Choose a valid LockedIn or Fernside JSON export.");
+    }
+  };
+  modal(
+    "Restore backup",
+    node(
+      "p",
+      "Select a LockedIn or Fernside export from this device. You can review it before replacing local data.",
+    ),
+    input,
+  );
+}
 function profile() {
   const dim = field("Dim landscape", state.dim, "range");
   dim.min = 0;
@@ -585,6 +652,7 @@ function profile() {
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     }),
+    button("Restore backup", importBackup),
   );
 }
 function applyDim() {
@@ -686,15 +754,15 @@ window.addEventListener("storage", (event) => {
   if (dialog.open) dialog.close();
   render();
 });
+let currentWindow;
 if (ext) {
-  let deskWindow;
-  chrome.windows.getCurrent().then((w) => (deskWindow = w.id));
+  chrome.windows.getCurrent().then((w) => (currentWindow = w.id));
   if (location.search !== "?desk") document.body.classList.add("panel");
   $("panel").onclick = () =>
     chrome.sidePanel
-      .open({ windowId: deskWindow })
+      .open({ windowId: currentWindow })
       .catch(() => toast("Click the LockedIn toolbar icon to open the panel."));
-  $("expand").onclick = () => chrome.tabs.create({ url: "index.html?desk" });
+  $("expand").onclick = () => chrome.runtime.sendMessage({ desk: true });
   async function clips() {
     await navigator.locks.request("fernside-clips", async () => {
       const all = await chrome.storage.local.get(null);

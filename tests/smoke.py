@@ -75,3 +75,21 @@ with sync_playwright() as pw:
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth"), w
     assert not errors,errors
     print("Desktop, panel layouts, sessions, projects, planner, audio controls and journal passed")
+    page.set_viewport_size(dict(width=1100,height=850))
+    page.click("#profile")
+    with page.expect_download() as export:
+        page.get_by_text("Export data (.json)").click()
+    backup=export.value.path().read_bytes()
+    page.click("#close")
+    page.fill("#notes","Do not lose this")
+    page.click("#profile")
+    page.get_by_text("Restore backup").click()
+    page.set_input_files("dialog input[type=file]",{"name":"bad.json","mimeType":"application/json","buffer":b"{}"})
+    page.wait_for_selector("#toast:has-text('Choose a valid')")
+    assert page.input_value("#notes")=="Do not lose this"
+    page.set_input_files("dialog input[type=file]",{"name":"backup.json","mimeType":"application/json","buffer":backup})
+    page.get_by_text("Replace local data").click()
+    assert page.input_value("#notes")==""
+    assert "1 session" in page.inner_text("#today")
+    assert not errors, errors
+    print("Backup round trip and invalid input rejection passed")

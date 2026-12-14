@@ -14,9 +14,23 @@ chrome.runtime.onInstalled.addListener(() => {
     });
   });
 });
+async function openDesk() {
+  const url = chrome.runtime.getURL("index.html?desk");
+  const [existing] = await chrome.runtime.getContexts({
+    contextTypes: ["TAB"],
+    documentUrls: [url],
+  });
+  if (existing) {
+    try {
+      await chrome.tabs.update(existing.tabId, { active: true });
+      await chrome.windows.update(existing.windowId, { focused: true });
+      return;
+    } catch {}
+  }
+  return chrome.tabs.create({ url });
+}
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId === "desk")
-    return chrome.tabs.create({ url: "index.html?desk" });
+  if (info.menuItemId === "desk") return openDesk();
   const url = info.linkUrl || info.pageUrl;
   if (!/^https?:\/\//i.test(url)) return;
   const { project = "Study" } = await chrome.storage.local.get("project");
@@ -35,7 +49,8 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "bell") chrome.action.setBadgeText({ text: "Done" });
 });
 // Remember only tabs opened from a source. Other browser tabs are never enumerated.
-chrome.runtime.onMessage.addListener(async ({ url }, sender) => {
+chrome.runtime.onMessage.addListener(async ({ url, desk }, sender) => {
+  if (sender.id === chrome.runtime.id && desk === true) return openDesk();
   if (sender.id !== chrome.runtime.id || !/^https?:\/\//.test(url)) return;
   const key = "source:" + url;
   const id = (await chrome.storage.session.get(key))[key];
